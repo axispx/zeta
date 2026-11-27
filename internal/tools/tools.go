@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/axispx/zeta/internal/ai"
+	"github.com/axispx/zeta/internal/image"
 	"github.com/axispx/zeta/internal/todo"
 )
 
@@ -19,6 +20,18 @@ type Tool interface {
 	Parameters() map[string]any
 	Summary(args json.RawMessage) string
 	Run(ctx context.Context, root string, args json.RawMessage) (string, error)
+}
+
+// Result is what a tool hands the model: text, plus any images it read.
+type Result struct {
+	Text   string
+	Images []image.Ref
+}
+
+// imageTool is implemented by tools whose result can carry images. Run on such
+// a tool returns the text half only.
+type imageTool interface {
+	RunResult(ctx context.Context, root string, args json.RawMessage) (Result, error)
 }
 
 // ArgPath returns the "path" JSON argument for edit/write-style tools, or "".
@@ -133,20 +146,31 @@ func Interactive(name string) bool {
 // Run executes a named tool from the set. Failures return an error string
 // (not a Go error) so the model can recover.
 func Run(ctx context.Context, ts []Tool, root, name string, args json.RawMessage) string {
+	return RunResult(ctx, ts, root, name, args).Text
+}
+
+// RunResult is Run for callers that forward images to the model.
+func RunResult(ctx context.Context, ts []Tool, root, name string, args json.RawMessage) Result {
 	t, ok := ByName(ts, name)
 	if !ok {
-		return fmt.Sprintf("error: unknown tool %q", name)
+		return Result{Text: fmt.Sprintf("error: unknown tool %q", name)}
 	}
-	out, err := t.Run(ctx, root, args)
+	var res Result
+	var err error
+	if it, ok := t.(imageTool); ok {
+		res, err = it.RunResult(ctx, root, args)
+	} else {
+		res.Text, err = t.Run(ctx, root, args)
+	}
 	if err != nil {
-		return "error: " + err.Error()
+		return Result{Text: "error: " + err.Error()}
 	}
 	// edit/write diffs stay full so humans can review every line (permission
 	// preview, transcript, session +/-). Other tools still hit the budget.
-	if name == Edit || name == Write {
-		return out
+	if name != Edit && name != Write {
+		res.Text = limitToolOutput(res.Text)
 	}
-	return limitToolOutput(out)
+	return res
 }
 
 // resolvePath joins root with a relative path and returns the cleaned absolute

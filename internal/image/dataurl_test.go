@@ -10,7 +10,7 @@ import (
 func TestDataURLFromBytesAndPath(t *testing.T) {
 	dir := t.TempDir()
 	png := filepath.Join(dir, "a.png")
-	data := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4}
+	data := encodePNG(t, 4, 4)
 	if err := os.WriteFile(png, data, 0o600); err != nil {
 		t.Fatal(err)
 	}

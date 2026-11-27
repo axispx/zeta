@@ -1,6 +1,9 @@
 package tui
 
 import (
+	"bytes"
+	stdimage "image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +17,18 @@ import (
 
 const testPNGDataURL = "data:image/png;base64,iVBORw0KGgo="
 
+// writeTestPNG writes a decodable 2x2 PNG to path.
+func writeTestPNG(t *testing.T, path string) {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, stdimage.NewNRGBA(stdimage.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func testAttach(name string) image.Ref {
 	return image.Ref{URL: testPNGDataURL, Name: name}
 }
@@ -21,10 +36,7 @@ func testAttach(name string) image.Ref {
 func TestTryAttachPath(t *testing.T) {
 	dir := t.TempDir()
 	png := filepath.Join(dir, "shot.png")
-	hdr := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 3}
-	if err := os.WriteFile(png, hdr, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeTestPNG(t, png)
 
 	a, ok := tryAttachPath(png)
 	if !ok {
@@ -187,7 +199,7 @@ func TestPathPasteInsertsToken(t *testing.T) {
 	isolateZetaHome(t)
 	dir := t.TempDir()
 	png := filepath.Join(dir, "drop.png")
-	_ = os.WriteFile(png, []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1}, 0o600)
+	writeTestPNG(t, png)
 
 	m, err := New(config.Config{}, Options{})
 	if err != nil {

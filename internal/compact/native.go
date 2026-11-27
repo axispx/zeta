@@ -118,6 +118,7 @@ func fitToWindow(history []ai.Message, window, prefixTokens int) []ai.Message {
 			continue
 		}
 		m.Text = elidedOutput
+		m.Images = nil
 		out[i] = m
 		total -= cost - elided
 	}

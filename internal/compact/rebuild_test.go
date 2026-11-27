@@ -193,3 +193,14 @@ func TestTrimIncomplete(t *testing.T) {
 		})
 	}
 }
+
+func TestRebuildAPIHistoryToolImages(t *testing.T) {
+	log := []session.Record{
+		{Role: session.RoleAgent, ToolCalls: []session.ToolCall{{ID: "c1", Name: "read"}}},
+		{Role: session.RoleTool, ToolCallID: "c1", Text: "shot", Images: []image.Ref{{URL: "data:image/png;base64,AAAA"}}},
+	}
+	hist := RebuildAPIHistory(log, "")
+	if len(hist) != 2 || len(hist[1].Images) != 1 {
+		t.Fatalf("tool images lost: %+v", hist)
+	}
+}

@@ -868,3 +868,26 @@ func TestCodexNoSessionIDWithoutKey(t *testing.T) {
 		t.Fatalf("session-id = %q, want none", v)
 	}
 }
+
+func TestCodexInputToolImages(t *testing.T) {
+	t.Parallel()
+	msgs := []Message{
+		{Role: RoleTool, ToolCallID: "a", Text: "shot", Images: []Image{{URL: "data:image/png;base64,AAA"}}},
+		{Role: RoleTool, ToolCallID: "b", Text: "plain"},
+	}
+	_, input, err := codexInput(msgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(raw)
+	if !strings.Contains(got, `"output":[{"type":"input_text","text":"shot"},{"type":"input_image","image_url":"data:image/png;base64,AAA"}]`) {
+		t.Fatalf("image output must be content parts: %s", got)
+	}
+	if !strings.Contains(got, `"output":"plain"`) {
+		t.Fatalf("text output must stay a string: %s", got)
+	}
+}

@@ -68,7 +68,7 @@ func (m *Model) dispatchTurnMsg(msg tea.Msg) (tea.Cmd, bool) {
 		if !m.turn.live(msg.id) {
 			return nil, true
 		}
-		return m.handleTurnDone(), true
+		return tea.Batch(m.handleTurnDone(), m.refreshChanges()), true
 	case turnErrMsg:
 		if !m.turn.live(msg.id) {
 			return nil, true
@@ -272,7 +272,7 @@ func (m *Model) handleTurnTool(msg turnToolMsg) tea.Cmd {
 	m.turn.current.activeTool = -1
 	m.reportSaveErr(m.session.CommitTool(msg.message, msg.label, msg.name, msg.denied))
 	m.refreshTranscript()
-	return waitTurn(m.turn.current)
+	return tea.Batch(waitTurn(m.turn.current), m.refreshChangesAfter(msg.name))
 }
 
 // submit appends the user turn, starts a streaming completion, and refreshes.

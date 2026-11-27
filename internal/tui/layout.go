@@ -11,7 +11,7 @@ import "github.com/axispx/zeta/internal/styles"
 // Transcript height accounts for the in-flow gap (status/panel/idle) + input + footer.
 // Filter overlays float over the transcript and do not consume layout rows.
 func (m *Model) layout() {
-	w := max(m.term.width, minTermW)
+	w := max(m.mainW(), minTermW)
 
 	inputH := max(m.composer.textarea.Height(), inputMinHeight)
 

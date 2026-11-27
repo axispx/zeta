@@ -54,7 +54,7 @@ type Image = image.Ref
 type Message struct {
 	Role       Role
 	Text       string
-	Images     []Image    // user messages only; data: URLs
+	Images     []Image    // user and tool messages; data: URLs
 	ToolCalls  []ToolCall // assistant messages that request tools
 	ToolCallID string     // tool result messages
 	// Compaction is set on RoleCompaction messages.

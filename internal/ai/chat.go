@@ -247,7 +247,26 @@ func (c *chatClient) complete(ctx context.Context, model, _ string, msgs []Messa
 
 func toAPIMessages(msgs []Message) ([]openai.ChatCompletionMessageParamUnion, error) {
 	apiMsgs := make([]openai.ChatCompletionMessageParamUnion, 0, len(msgs))
+	var toolImages []Image
+	// flushToolImages sends the images the tool results just before it returned.
+	flushToolImages := func() error {
+		if len(toolImages) == 0 {
+			return nil
+		}
+		um, err := userParam(Message{Role: RoleUser, Text: "Images returned by the tool calls above:", Images: toolImages})
+		toolImages = nil
+		if err != nil {
+			return err
+		}
+		apiMsgs = append(apiMsgs, um)
+		return nil
+	}
 	for _, m := range msgs {
+		if m.Role != RoleTool {
+			if err := flushToolImages(); err != nil {
+				return nil, err
+			}
+		}
 		switch m.Role {
 		case RoleUser:
 			um, err := userParam(m)
@@ -262,6 +281,9 @@ func toAPIMessages(msgs []Message) ([]openai.ChatCompletionMessageParamUnion, er
 			apiMsgs = append(apiMsgs, openai.SystemMessage(m.Text))
 		case RoleTool:
 			apiMsgs = append(apiMsgs, openai.ToolMessage(m.Text, m.ToolCallID))
+			// A tool message holds text only, so its images ride in a user message
+			// sent once the whole batch of tool results is in.
+			toolImages = append(toolImages, m.Images...)
 		case RoleCompaction:
 			// Opaque to Chat Completions providers; the harness rebuilds history
 			// from the session log when the model changes, so this is a backstop.
@@ -269,6 +291,9 @@ func toAPIMessages(msgs []Message) ([]openai.ChatCompletionMessageParamUnion, er
 		default:
 			return nil, fmt.Errorf("unknown message role %q", m.Role)
 		}
+	}
+	if err := flushToolImages(); err != nil {
+		return nil, err
 	}
 	return apiMsgs, nil
 }

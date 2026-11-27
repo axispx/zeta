@@ -39,6 +39,10 @@ func (m *Model) View() tea.View {
 		return m.programView(m.config.View(w, h))
 	}
 
+	if m.changesFullscreen() && !m.inputBlocked() {
+		return m.programView(m.renderChanges(m.term.width, m.term.height, false))
+	}
+
 	// Stack: (transcript + gap [+ floating overlay]) | input? | footer.
 	// Filter overlays pin over the bottom of main+gap so the list sits flush on
 	// the input without resizing the viewport. Status stays painted in the gap
@@ -47,15 +51,15 @@ func (m *Model) View() tea.View {
 	// Empty gap ("") is still one JoinVertical row (idle blank spacer).
 	surface := m.withJumpButton(lipgloss.JoinVertical(lipgloss.Left, m.mainView(), m.gapContent()))
 	if m.filterOverlayOpen() {
-		if ov := m.renderOverlay(m.term.width); ov != "" {
+		if ov := m.renderOverlay(m.mainW()); ov != "" {
 			surface = pinOverlayBottom(surface, ov)
 		}
 	}
 	if m.inputBlocked() {
 		// A panel owns the bottom: no input box, no footer.
-		return m.programView(surface)
+		return m.programView(m.withChanges(surface))
 	}
-	return m.programView(stackMainChrome(surface, m.renderInput(), m.renderFooter()))
+	return m.programView(m.withChanges(stackMainChrome(surface, m.renderInput(), m.renderFooter())))
 }
 
 // pinOverlayBottom draws overlay over the bottom of main without growing layout.
@@ -85,14 +89,14 @@ func (m *Model) renderInput() string {
 	if m.inputBlocked() {
 		return ""
 	}
-	inputW := max(m.term.width, minInputInnerW+styles.InputChromeH)
+	inputW := max(m.mainW(), minInputInnerW+styles.InputChromeH)
 	inputH := max(m.composer.textarea.Height(), inputMinHeight)
 
 	return m.term.chrome.InputBox().Width(inputW).Height(inputH + styles.InputPadV).Render(m.composer.textarea.View())
 }
 
 func (m *Model) renderFooter() string {
-	footerW := max(m.term.width-2*styles.InputMarginH, 1)
+	footerW := max(m.mainW()-2*styles.InputMarginH, 1)
 
 	return lipgloss.NewStyle().
 		Margin(0, styles.InputMarginH).

@@ -132,7 +132,8 @@ type codexInputItem struct {
 	// for the same reason: a tool that printed nothing still needs `"output":""`
 	// (the API rejects a function_call_output without one).
 	Arguments *string `json:"arguments,omitempty"`
-	Output    *string `json:"output,omitempty"`
+	// Output is a string, or content parts when the tool returned images.
+	Output any `json:"output,omitempty"`
 	// EncryptedContent carries a compaction item back to the backend verbatim.
 	EncryptedContent string `json:"encrypted_content,omitempty"`
 }
@@ -230,11 +231,14 @@ func codexInput(msgs []Message) (string, []codexInputItem, error) {
 				})
 			}
 		case RoleTool:
-			output := m.Text
+			var output any = m.Text
+			if len(m.Images) > 0 {
+				output = codexUserContent(m)
+			}
 			input = append(input, codexInputItem{
 				Type:   "function_call_output",
 				CallID: m.ToolCallID,
-				Output: &output,
+				Output: output,
 			})
 		case RoleCompaction:
 			if m.Compaction != nil && m.Compaction.Content != "" {

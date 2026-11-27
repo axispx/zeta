@@ -36,11 +36,11 @@ func (m *Model) turnStatusLine() string {
 //
 // Priority: panel → busy + follow-ups → copy flash → empty (idle blank).
 func (m *Model) gapContent() string {
-	if p := m.renderPanel(m.term.width); p != "" {
+	if p := m.renderPanel(m.mainW()); p != "" {
 		return p
 	}
 	busy := m.turnStatusLine()
-	q := m.renderQueueFollowups(m.term.width)
+	q := m.renderQueueFollowups(m.mainW())
 	switch {
 	case busy != "" && q != "":
 		return lipgloss.JoinVertical(lipgloss.Left, busy, q)
@@ -50,6 +50,8 @@ func (m *Model) gapContent() string {
 		return q
 	case m.selection.copyFlash:
 		return copiedFlashLine()
+	case m.escClear.armed:
+		return escClearHint()
 	default:
 		return ""
 	}

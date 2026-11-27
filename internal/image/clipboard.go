@@ -22,13 +22,10 @@ func ReadClipboardImage() (Ref, error) {
 	if int64(len(data)) > MaxImageBytes {
 		return Ref{}, fmt.Errorf("clipboard image: exceeds %d MB limit", MaxImageBytes>>20)
 	}
-	mime := MIMEPNG
-	if m, ok := mimeFromMagic(data); ok {
-		mime = m
+	ext := ".png"
+	if m, ok := mimeFromMagic(data); ok && mimeExt[m] != "" {
+		ext = mimeExt[m]
 	}
-	ext := mimeExt[mime]
-	if ext == "" {
-		ext = ".png"
-	}
-	return RefFromBytes(data, mime, "clipboard"+ext)
+	f, err := FitBytes(data, "clipboard"+ext)
+	return f.Ref, err
 }

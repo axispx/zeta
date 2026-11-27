@@ -33,6 +33,7 @@ var builtinCommands = []command{
 	{name: "/resume", desc: "open a previous session"},
 	{name: "/model", desc: "switch model"},
 	{name: "/fast", desc: "toggle Fast mode"},
+	{name: "/diff", desc: "show working-tree diff"},
 	{name: "/config", desc: "manage providers & models"},
 	{name: "/update", desc: "update to latest version"},
 }
@@ -210,7 +211,13 @@ func (m *Model) resetInput() {
 	m.queue.recalled = nil
 }
 
-func (m *Model) syncOverlay() tea.Cmd {
+func (m *Model) syncOverlay() tea.Cmd { return m.syncOverlayFor(true) }
+
+// syncOverlayFor reconciles the overlay with the composer. typed says the text
+// itself changed: the @ picker opens only then, so moving the cursor onto a
+// mention, or recalling a prompt that ends in one, does not pop a file list the
+// user never asked for. An open picker keeps following the cursor either way.
+func (m *Model) syncOverlayFor(typed bool) tea.Cmd {
 	// Filter overlays float (no layout height); gap stays idle blank / status.
 	if m.picker.active || m.config.active {
 		m.closeOverlay()
@@ -237,7 +244,7 @@ func (m *Model) syncOverlay() tea.Cmd {
 		m.overlay.clamp(len(items))
 		return nil
 	}
-	if tok, ok := atTokenAtCursor(val, m.composer.textarea.Line(), m.composer.textarea.Column()); ok {
+	if tok, ok := atTokenAtCursor(val, m.composer.textarea.Line(), m.composer.textarea.Column()); ok && (typed || m.overlay.mode == overlayFiles) {
 		return m.syncFileOverlay(tok.query)
 	}
 	m.closeOverlay()
@@ -299,6 +306,8 @@ func (m *Model) runCommand(name string) tea.Cmd {
 		m.openModelOverlay()
 	case "/fast":
 		m.toggleFast()
+	case "/diff":
+		return m.toggleChanges()
 	case "/config":
 		return m.openConfigDialog()
 	case "/update":

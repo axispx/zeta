@@ -40,21 +40,18 @@ func RefFromBytes(data []byte, mime, name string) (Ref, error) {
 	return Ref{URL: url, Name: name}, nil
 }
 
-// RefFromPath sniffs and reads a local image file into a data: Ref.
+// RefFromPath sniffs and reads a local image file into a data: Ref, scaled to
+// the prompt budget (see FitBytes).
 func RefFromPath(path string) (Ref, error) {
-	byExt, ok := extMIME[strings.ToLower(filepath.Ext(path))]
-	if !ok {
+	if _, ok := extMIME[strings.ToLower(filepath.Ext(path))]; !ok {
 		return Ref{}, fmt.Errorf("image %s: not a supported image", path)
 	}
 	data, err := ReadBytes(path)
 	if err != nil {
 		return Ref{}, err
 	}
-	mime := byExt
-	if m, magicOK := mimeFromMagic(data); magicOK {
-		mime = m
-	}
-	return RefFromBytes(data, mime, filepath.Base(path))
+	f, err := FitBytes(data, filepath.Base(path))
+	return f.Ref, err
 }
 
 // ReadBytes reads a local image file, rejecting empty paths and oversized files.

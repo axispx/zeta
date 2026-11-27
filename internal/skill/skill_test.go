@@ -128,3 +128,19 @@ func TestAllSorted(t *testing.T) {
 		}
 	}
 }
+
+func TestDesignSkillToolOnly(t *testing.T) {
+	s, ok := Get("design")
+	if !ok {
+		t.Fatal("expected bundled design skill")
+	}
+	if s.Slash != "" {
+		t.Fatalf("design should be tool-only, slash=%q", s.Slash)
+	}
+	if !strings.Contains(s.Content, "# Interface Design") {
+		t.Fatalf("body missing title: %q", s.Content[:min(80, len(s.Content))])
+	}
+	if !strings.Contains(Catalog(), "<name>design</name>") {
+		t.Fatal("catalog missing design")
+	}
+}

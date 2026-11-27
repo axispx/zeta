@@ -18,12 +18,20 @@ type Skill struct {
 	Slash string
 }
 
+//go:embed skills/design/SKILL.md
+var designMD string
+
 //go:embed skills/review/SKILL.md
 var reviewMD string
 
 // Bundled playbooks. Metadata lives here; bodies are embedded markdown.
 // Add a skill: embed the file, append a row. Rebuild picks it up.
 var bundled = []Skill{
+	{
+		Name:        "design",
+		Description: "Use when building or restyling a user interface (pages, components, layouts, themes): design direction, typography, color, states, accessibility",
+		Content:     designMD,
+	},
 	{
 		Name:        "review",
 		Description: "Strict code-quality review of the current branch",

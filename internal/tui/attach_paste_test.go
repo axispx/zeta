@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,7 +14,7 @@ func TestUpdatePasteMsgInsertsImage(t *testing.T) {
 	isolateZetaHome(t)
 	dir := t.TempDir()
 	png := filepath.Join(dir, "x.png")
-	_ = os.WriteFile(png, []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4}, 0o600)
+	writeTestPNG(t, png)
 
 	m, err := New(config.Config{}, Options{})
 	if err != nil {

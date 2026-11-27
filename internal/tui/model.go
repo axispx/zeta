@@ -53,9 +53,13 @@ type Model struct {
 	turn      turn
 	spinner   spinner.Model
 	selection selection
+	escClear  escClear
 	overlay   filterOverlay
 	picker    pickerState
 	config    configDialog
+
+	// changes is the working-tree diff panel beside the chat.
+	changes changesPanel
 
 	// Terminal environment and process lifecycle.
 	term term
@@ -189,6 +193,8 @@ func (m *Model) applyPanels(termBg color.Color, dark bool) {
 	applyTextareaStyles(&m.composer.textarea)
 	// User bubbles bake chrome into the prefix; rebuild on theme change.
 	m.transcript.invalidate()
+	m.changes.rowsStale = true // diff tints come from the terminal background
+	m.syncChanges()
 }
 
 // Init implements tea.Model.
@@ -229,13 +235,23 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.config.active {
 			return nil
 		}
-		return m.composer.textarea.Focus()
+		// Files may have changed while the terminal was in the background.
+		focus := m.composer.textarea.Focus()
+		if m.changesActive() {
+			m.composer.textarea.Blur() // the panel has the keys
+			focus = nil
+		}
+		return tea.Batch(focus, m.refreshChanges())
 
 	case tea.BlurMsg:
 		// Pointer/focus left the terminal mid-drag → finish like mouse-up.
-		cmd := m.finishSelectionDrag()
+		cmd := tea.Batch(m.finishSelectionDrag(), m.finishChangesDrag())
 		m.composer.textarea.Blur()
 		return cmd
+
+	case escClearExpiredMsg:
+		m.handleEscClearExpired(msg)
+		return nil
 
 	case copyFlashMsg:
 		if msg.gen == m.selection.copyFlashGen {
@@ -247,7 +263,15 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.term.width = msg.Width
 		m.term.height = msg.Height
 		m.term.ready = true
+		m.syncChanges()
 		m.refreshTranscript()
+		return nil
+
+	case changesListMsg:
+		return m.handleChangesList(msg)
+
+	case changesDiffMsg:
+		m.handleChangesDiff(msg)
 		return nil
 
 	case sessionTitleMsg:
@@ -262,6 +286,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 
 	case updateAvailableMsg:
 		m.handleUpdateAvailable(msg)
+		return nil
+
+	case modelsRefreshedMsg:
+		m.handleModelsRefreshed(msg)
 		return nil
 
 	case authRetryResultMsg:
@@ -287,10 +315,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.handleStreamPaint(msg)
 		return nil
 
-	case modelsRefreshedMsg:
-		m.handleModelsRefreshed(msg)
-		return nil
-
 	default:
 		if cmd, ok := m.dispatchTurnMsg(msg); ok {
 			return cmd
@@ -302,6 +326,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.handleJumpClick(msg) {
 			return nil
 		}
+		if cmd, ok := m.handleChangesClick(msg); ok {
+			return cmd
+		}
 		if cmd, ok := m.handlePanelClick(msg); ok {
 			m.selection.sel.clear()
 			return cmd
@@ -311,6 +338,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 
 	case tea.MouseMotionMsg:
+		if m.handleChangesMotion(msg) {
+			return nil
+		}
 		if cmd, ok := m.handleSelectionMouse(msg); ok {
 			return cmd
 		}
@@ -319,11 +349,17 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 
 	case tea.MouseReleaseMsg:
+		if cmd, ok := m.handleChangesRelease(msg); ok {
+			return cmd
+		}
 		if cmd, ok := m.handleSelectionMouse(msg); ok {
 			return cmd
 		}
 
 	case tea.MouseWheelMsg:
+		if m.handleChangesWheel(msg) {
+			return nil
+		}
 		if m.transcript.rejectEdgeScroll(msg) { // trackpad momentum past top/bottom
 			m.handleSelectionMouse(msg) // still cancel drag
 			return nil
@@ -340,6 +376,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 
 	case tea.KeyPressMsg:
+		if m.escClear.armed && !isEscKey(msg) {
+			m.escClear.armed = false // any other key abandons the double-Esc
+		}
 		switch {
 		case msg.String() == "ctrl+c":
 			return m.handleCtrlC()
@@ -349,6 +388,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		case m.picker.active:
 			return m.handlePickerKey(msg)
 		default:
+			if cmd, ok := m.handleChangesRoute(msg); ok {
+				return cmd
+			}
 			if cmd, ok := m.handlePanelKey(msg); ok {
 				return cmd
 			}
@@ -374,8 +416,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if m.turn.current != nil && m.turn.current.steers.len() > 0 {
 				return m.interruptWithSteers()
 			}
-			m.tryInterrupt()
-			return nil
+			if m.tryInterrupt() {
+				m.escClear.armed = false
+				return nil
+			}
+			return m.escWhenIdle()
 		case m.exclusiveJob():
 			// Block input while compaction runs.
 			return nil
@@ -411,11 +456,13 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	}
 
 	prevH := m.composer.textarea.Height()
+	typed := false
 	if !m.picker.active && !m.inputBlocked() {
 		before := m.composer.textarea.Value()
 		m.composer.textarea, taCmd = m.composer.textarea.Update(msg)
 		m.notePromptEdit(before)
 		if m.composer.textarea.Value() != before {
+			typed = true
 			m.syncPendingImages()
 		}
 		m.syncTextareaStyles()
@@ -423,7 +470,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.refreshTranscript()
 		}
 	}
-	ovCmd := m.syncOverlay()
+	ovCmd := m.syncOverlayFor(typed)
 	m.transcript.viewport, vpCmd = m.transcript.viewport.Update(msg)
 	return tea.Batch(taCmd, vpCmd, ovCmd)
 }

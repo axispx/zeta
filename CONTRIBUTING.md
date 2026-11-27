@@ -43,6 +43,7 @@ internal/codex/      ChatGPT Codex backend: endpoint identity, model discovery/c
 internal/oauth/      interactive logins (xai device code, ChatGPT browser PKCE) + refresh
 internal/session/    JSONL under ~/.zeta/sessions/
 internal/workspace/  cwd/git context, AGENTS.md, folder trust (~/.zeta/trusted.json)
+internal/gitdiff/    working tree vs HEAD: changed files and per-file hunks (backs /diff)
 internal/search/     fuzzy filter helpers (slash palette, @ files, models)
 internal/rg/         shared ripgrep invoke (tools + @ file list)
 internal/paths/      ZETA_HOME
@@ -53,7 +54,7 @@ internal/version/    link-time Version string
 internal/update/     self-update from GitHub Releases (/update)
 ```
 
-Images attach as inline `data:` URLs on user turns in session JSONL (no `attachments/` side store). Composer ↑/↓ walks the session UI transcript (not a separate history file).
+Images attach as inline `data:` URLs on user turns and on `read` tool results in session JSONL (no `attachments/` side store). A tool message holds text only on Chat Completions, so `ai.toAPIMessages` sends a tool result's images as a user message after the batch of tool results; the Codex transport puts them in the `function_call_output` itself. Composer ↑/↓ walks the session UI transcript (not a separate history file).
 
 ### Bundled skills
 
@@ -87,7 +88,7 @@ the playbook as a developer message. Args after the token stay on the user
 message. Slash tokens must not collide with harness commands — `internal/tui`
 panics at init if a skill claims `/clear`, `/config`, etc.
 
-Bundled today: `review` (`/review` — thermo-nuclear code quality review).
+Bundled today: `review` (`/review` — thermo-nuclear code quality review) and `design` (tool-only — interface design playbook the model loads when building UI).
 
 ### Prompt cache
 

@@ -318,8 +318,8 @@ func (m *Model) handlePermissionClick(msg tea.MouseClickMsg) (tea.Cmd, bool) {
 	}
 	p.syncReason()
 	titleH := m.permissionTitleH()
-	_, contentW := overlayWidths(m.term.width)
-	idx, chose := p.list.handleClick(msg.X, msg.Y, m.transcript.viewport.Height(), m.term.width, titleH, contentW)
+	_, contentW := overlayWidths(m.mainW())
+	idx, chose := p.list.handleClick(msg.X, msg.Y, m.transcript.viewport.Height(), m.mainW(), titleH, contentW)
 	if !chose {
 		return nil, false
 	}
@@ -337,12 +337,12 @@ func (m *Model) handlePermissionMotion(msg tea.MouseMotionMsg) bool {
 		return false
 	}
 	p.syncReason()
-	_, contentW := overlayWidths(m.term.width)
-	return p.list.handleMotion(msg.X, msg.Y, m.transcript.viewport.Height(), m.term.width, m.permissionTitleH(), contentW)
+	_, contentW := overlayWidths(m.mainW())
+	return p.list.handleMotion(msg.X, msg.Y, m.transcript.viewport.Height(), m.mainW(), m.permissionTitleH(), contentW)
 }
 
 func (m *Model) permissionTitleH() int {
-	_, contentW := overlayWidths(m.term.width)
+	_, contentW := overlayWidths(m.mainW())
 	ink := styles.PlainOverlayInk()
 	return lipgloss.Height(m.renderPermissionTitle(contentW, ink))
 }

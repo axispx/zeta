@@ -337,8 +337,8 @@ func (m *Model) handleAskClick(msg tea.MouseClickMsg) (tea.Cmd, bool) {
 		return nil, false
 	}
 	p.syncOther()
-	_, contentW := overlayWidths(m.term.width)
-	idx, chose := list.handleClick(msg.X, msg.Y, m.transcript.viewport.Height(), m.term.width, m.askTitleH(), contentW)
+	_, contentW := overlayWidths(m.mainW())
+	idx, chose := list.handleClick(msg.X, msg.Y, m.transcript.viewport.Height(), m.mainW(), m.askTitleH(), contentW)
 	if !chose {
 		return nil, false
 	}
@@ -357,12 +357,12 @@ func (m *Model) handleAskMotion(msg tea.MouseMotionMsg) bool {
 		return false
 	}
 	p.syncOther()
-	_, contentW := overlayWidths(m.term.width)
-	return list.handleMotion(msg.X, msg.Y, m.transcript.viewport.Height(), m.term.width, m.askTitleH(), contentW)
+	_, contentW := overlayWidths(m.mainW())
+	return list.handleMotion(msg.X, msg.Y, m.transcript.viewport.Height(), m.mainW(), m.askTitleH(), contentW)
 }
 
 func (m *Model) askTitleH() int {
-	_, contentW := overlayWidths(m.term.width)
+	_, contentW := overlayWidths(m.mainW())
 	ink := styles.PlainOverlayInk()
 	return lipgloss.Height(m.renderAskHeader(contentW, ink))
 }

@@ -40,7 +40,7 @@ type ToolCall struct {
 type Record struct {
 	Role       string      `json:"role,omitempty"`
 	Text       string      `json:"text,omitempty"`
-	Images     []image.Ref `json:"images,omitempty"` // user turns only
+	Images     []image.Ref `json:"images,omitempty"` // user turns and tool results
 	ToolCallID string      `json:"tool_call_id,omitempty"`
 	ToolCalls  []ToolCall  `json:"tool_calls,omitempty"`
 	Label      string      `json:"label,omitempty"`  // UI label for tool rows

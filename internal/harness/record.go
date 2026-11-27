@@ -29,6 +29,7 @@ func RecordFromAPI(m ai.Message) session.Record {
 		return session.Record{
 			Role:       session.RoleTool,
 			Text:       m.Text,
+			Images:     m.Images,
 			ToolCallID: m.ToolCallID,
 		}
 	default:

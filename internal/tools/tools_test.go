@@ -1,9 +1,12 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	stdimage "image"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -788,4 +791,28 @@ func TestEditWriteRequireReason(t *testing.T) {
 			t.Fatalf("%s: reason not required: %v", tool.Name(), required)
 		}
 	}
+}
+
+func TestReadImage(t *testing.T) {
+	root := t.TempDir()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, stdimage.NewRGBA(stdimage.Rect(0, 0, 3, 2))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "shot.png"), buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ts := Build()
+	res := RunResult(context.Background(), ts, root, Read, mustRaw(t, map[string]any{"path": "shot.png"}))
+	if len(res.Images) != 1 || !strings.HasPrefix(res.Images[0].URL, "data:image/png;base64,") {
+		t.Fatalf("image not attached: %+v", res)
+	}
+	if !strings.Contains(res.Text, "shot.png (3x2)") {
+		t.Fatalf("text=%q", res.Text)
+	}
+	// Run keeps the text half only.
+	if out := Run(context.Background(), ts, root, Read, mustRaw(t, map[string]any{"path": "shot.png"})); out != res.Text {
+		t.Fatalf("Run=%q", out)
+	}
+
 }

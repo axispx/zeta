@@ -12,6 +12,8 @@
 | `@`                                    | File mention picker (gitignore-aware; Tab/Enter insert) |
 | `Tab` (in `/model`)                    | Cycle the model's reasoning levels (off → its supported values) |
 | `Esc`                                  | Busy: interrupt and send pending steers, else cancel the turn (queued follow-ups return to the input); denies an open permission prompt |
+| `Esc` `Esc`                            | With a draft in the input and nothing else to dismiss: the first `Esc` shows "Esc again to clear"; a second one within a second clears the draft. Typing or waiting cancels it |
+| `Ctrl+L` (or `/diff`)               | Open the changes panel and focus it; focus an open one; close a focused one |
 | `Ctrl+C`                               | Interrupt → clear queue → quit |
 | Mouse / `PgUp` / `PgDn`                | Scroll                                      |
 | Drag transcript                        | Select text and copy on release |
@@ -25,9 +27,68 @@ While the agent is working there are two ways to add a message:
 
 `Esc` with nothing steered cancels the turn and moves any steers and queued messages back into the input, one per line, above a draft already there. A steer the agent never picked up before the turn ended is sent as the next turn. A skill command (`/review …`) is queued rather than steered. `Ctrl+C` interrupts, then clears any remaining queued follow-ups, then quits.
 
+## Changes panel
+
+`Ctrl+L` or `/diff` opens a read-only panel on the right with the working
+tree's changes against `HEAD` — staged, unstaged and untracked files together,
+ignoring what `.gitignore` hides. The top lists files with their `+`/`-` counts;
+below is the selected file's diff with line numbers and syntax highlighting.
+It reloads when the agent finishes an `edit`, `write` or `bash` call, when a
+turn ends, and when the terminal regains focus (`r` forces it).
+
+It opens focused. While it has focus the keys go to the panel, not the composer;
+the panel's left edge is drawn normally then and dimmed while the chat has the keys:
+
+| Key                          | Action                                    |
+| ---------------------------- | ----------------------------------------- |
+| `↑` / `↓`, `k` / `j`         | Previous / next file                      |
+| `PgUp` / `PgDn`, `b` / `f`   | Scroll the diff a page                    |
+| `Ctrl+U` / `Ctrl+D`          | Scroll the diff half a page               |
+| `g` / `G`, `Home` / `End`    | Top / bottom of the diff                  |
+| `r`                          | Reload from git                           |
+| `Tab`                        | Hand focus back to the chat (panel stays); from the chat, `Tab` with an empty input focuses the panel |
+| `Esc`, `q`, `Ctrl+L`         | Close                                     |
+
+The mouse works too: click a file to select it, click the panel to focus it, and
+wheel over it to scroll the diff. Clicking the chat returns focus there. A
+permission or question prompt always takes the keys, so it can be answered with
+the panel open.
+
+**Quote code into your message:** drag over the diff to select it. On release the
+selection goes into the composer, and the cursor is left on a fresh line below it,
+so the next thing you type is your comment. It starts with a header naming the
+file and lines, in the `@path#L120-134` form the agent reads from file mentions
+and IDE references; the path is relative to the directory you started zeta in.
+
+Selecting any added or removed line quotes whole lines with their `+`/`-` markers
+in a `diff` block, so what changed stays clear. The numbers are the new file's;
+when only removed lines are selected they are the old file's and the header says
+`(removed)`, since the file on disk no longer has them. A selection that crosses
+hunks gets a `...` line where lines are skipped:
+
+````
+@internal/tui/changes.go#L120-122
+```diff
+ context line
+-removed line
++added line
+```
+▏
+````
+
+Selecting only unchanged lines quotes the code itself: one line stays inline
+(``@path#L12 `code` ``) and several become a fenced block in the file's language,
+cut at the cells you dragged. A line that is cut off on screen is taken whole.
+Line numbers in the gutter are never copied as text. A plain click selects
+nothing.
+
+The panel takes about 40% of the width (50–110 columns) and the chat keeps the
+rest. Terminals narrower than 110 columns have no room for both, so the panel
+fills the screen while open.
+
 ## File mentions
 
-Type `@` in the composer to fuzzy-find a workspace file (respects `.gitignore` via ripgrep). Tab or Enter inserts `@path` and a trailing space; Esc closes the list without clearing the draft.
+Type `@` in the composer to fuzzy-find a workspace file (respects `.gitignore` via ripgrep). Tab or Enter inserts `@path` and a trailing space; Esc closes the list without clearing the draft. The list opens as you type or edit a mention; moving the cursor onto an existing `@path` (or recalling an earlier prompt that contains one) does not open it.
 
 ## File drop
 

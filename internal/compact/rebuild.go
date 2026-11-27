@@ -38,6 +38,7 @@ func RebuildAPIHistory(log []session.Record, nativeModel string) []ai.Message {
 			hist = append(hist, ai.Message{
 				Role:       ai.RoleTool,
 				Text:       r.Text,
+				Images:     r.Images,
 				ToolCallID: r.ToolCallID,
 			})
 		case session.RoleCompact:

@@ -380,3 +380,42 @@ func TestCommandOverlayEnterViaHandleOverlayKey(t *testing.T) {
 func teaKeyEnter() tea.KeyPressMsg {
 	return tea.KeyPressMsg{Code: tea.KeyEnter}
 }
+
+func TestFilePickerOpensOnlyWhileTyping(t *testing.T) {
+	m := testModel()
+	m.composer.textarea.Focus()
+	m.composer.textarea.SetValue("look at @ma") // cursor ends inside the mention
+
+	// Moving the cursor onto or within a mention is not typing.
+	m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	if m.overlay.mode != overlayOff {
+		t.Fatalf("overlay = %v after only moving the cursor, want off", m.overlay.mode)
+	}
+
+	// An edit inside the mention is.
+	m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	if m.overlay.mode != overlayFiles {
+		t.Fatalf("overlay = %v after typing, want the file picker", m.overlay.mode)
+	}
+
+	// Once open it follows the cursor: still open inside the mention...
+	m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	if m.overlay.mode != overlayFiles {
+		t.Fatalf("overlay = %v after moving within the mention, want it to stay", m.overlay.mode)
+	}
+	// ...and gone once the cursor leaves it.
+	for range 8 {
+		m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	}
+	if m.overlay.mode != overlayOff {
+		t.Fatalf("overlay = %v after leaving the mention, want off", m.overlay.mode)
+	}
+	// Walking back onto it does not reopen it.
+	for range 12 {
+		m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	}
+	if m.overlay.mode != overlayOff {
+		t.Fatalf("overlay = %v after walking back onto the mention, want off", m.overlay.mode)
+	}
+}

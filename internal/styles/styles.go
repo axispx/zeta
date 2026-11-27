@@ -123,16 +123,41 @@ func PanelFromTerminal(termBg color.Color, dark bool, lift float64) color.Color 
 	return lipgloss.Darken(termBg, lift)
 }
 
+// Row tints for the changes panel. The hues are fixed: they only color a
+// background that is mostly the terminal's own.
+const diffTint = 0.2
+
+var (
+	diffAddHue = lipgloss.Color("#2ea043")
+	diffDelHue = lipgloss.Color("#da3633")
+)
+
+// tint returns termBg moved the given fraction of the way toward hue, or nil
+// before the terminal has reported its background.
+func tint(termBg, hue color.Color, fraction float64) color.Color {
+	if termBg == nil {
+		return nil
+	}
+	const steps = 101
+	return lipgloss.Blend1D(steps, termBg, hue)[int(fraction*(steps-1))]
+}
+
 // Chrome holds terminal-derived panel colors. Zero value is safe before
 // BackgroundColorMsg (untinted user bubble).
 type Chrome struct {
 	Prompt color.Color
+	// DiffAddBg and DiffDelBg tint added and removed rows in the changes
+	// panel: the terminal background nudged toward green / red.
+	DiffAddBg color.Color
+	DiffDelBg color.Color
 }
 
 // NewChrome derives panel fills from the live terminal background.
 func NewChrome(termBg color.Color, dark bool) Chrome {
 	return Chrome{
-		Prompt: PanelFromTerminal(termBg, dark, promptPanelLift),
+		Prompt:    PanelFromTerminal(termBg, dark, promptPanelLift),
+		DiffAddBg: tint(termBg, diffAddHue, diffTint),
+		DiffDelBg: tint(termBg, diffDelHue, diffTint),
 	}
 }
 

@@ -216,3 +216,33 @@ func TestCleanTitle(t *testing.T) {
 		}
 	}
 }
+
+func TestToAPIMessagesToolImages(t *testing.T) {
+	dataURL := "data:image/png;base64,iVBORw0KGgo="
+	msgs, err := toAPIMessages([]Message{
+		{Role: RoleAssistant, ToolCalls: []ToolCall{{ID: "a", Name: "read"}, {ID: "b", Name: "read"}}},
+		{Role: RoleTool, ToolCallID: "a", Text: "shot", Images: []Image{{URL: dataURL}}},
+		{Role: RoleTool, ToolCallID: "b", Text: "text"},
+		{Role: RoleAssistant, Text: "done"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Both tool messages stay together; the images follow as one user message.
+	if len(msgs) != 5 || msgs[1].OfTool == nil || msgs[2].OfTool == nil || msgs[3].OfUser == nil || msgs[4].OfAssistant == nil {
+		t.Fatalf("order wrong: %#v", msgs)
+	}
+	parts := msgs[3].OfUser.Content.OfArrayOfContentParts
+	if len(parts) != 2 || parts[1].OfImageURL == nil || parts[1].OfImageURL.ImageURL.URL != dataURL {
+		t.Fatalf("parts=%#v", parts)
+	}
+
+	// Images on the last tool message still get flushed.
+	msgs, err = toAPIMessages([]Message{
+		{Role: RoleAssistant, ToolCalls: []ToolCall{{ID: "a", Name: "read"}}},
+		{Role: RoleTool, ToolCallID: "a", Text: "shot", Images: []Image{{URL: dataURL}}},
+	})
+	if err != nil || len(msgs) != 3 || msgs[2].OfUser == nil {
+		t.Fatalf("msgs=%#v err=%v", msgs, err)
+	}
+}

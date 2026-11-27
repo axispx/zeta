@@ -299,22 +299,23 @@ func (c Config) execTool(ctx context.Context, call ai.ToolCall, ev chan<- Event)
 		return label, denialResult(call, denyReason(reply, err)), true
 	}
 
-	var out string
+	var res tools.Result
 	if reply.Kind == ReplyInject {
-		out = reply.Result
+		res.Text = reply.Result
 	} else {
 		ctx = tools.WithProgress(ctx, func(s string) {
 			emitToolOut(ev, call.Name, s)
 		})
 		if !json.Valid(args) {
-			out = "error: invalid JSON arguments"
+			res.Text = "error: invalid JSON arguments"
 		} else {
-			out = tools.Run(ctx, c.Tools, c.Root, call.Name, args)
+			res = tools.RunResult(ctx, c.Tools, c.Root, call.Name, args)
 		}
 	}
 	return label, ai.Message{
 		Role:       ai.RoleTool,
-		Text:       out,
+		Text:       res.Text,
+		Images:     res.Images,
 		ToolCallID: call.ID,
 	}, false
 }

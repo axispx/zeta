@@ -33,7 +33,7 @@ func (m *Model) jumpBounds() (row, x0, x1 int) {
 	case m.gapContent() == "":
 		row++
 	}
-	x0 = (m.term.width - w) / 2
+	x0 = (m.mainW() - w) / 2
 	return row, x0, x0 + w
 }
 

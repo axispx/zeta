@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/axispx/zeta/internal/image"
 )
 
 type readTool struct{}
@@ -22,7 +25,8 @@ func (readTool) Description() string {
 		"and must include a reason saying why you need that path. " +
 		".env / .env.* files also require approval (.env.example does not). " +
 		"For directories, returns immediate children (one per line; trailing / for subdirs). " +
-		"For files, optionally slice by 1-based line offset and limit."
+		"For files, optionally slice by 1-based line offset and limit. " +
+		"Image files (png, jpg, gif, webp) are shown to you as images instead of text."
 }
 func (readTool) Parameters() map[string]any {
 	return map[string]any{
@@ -62,29 +66,52 @@ type readArgs struct {
 	Limit  int    `json:"limit"`
 }
 
-func (readTool) Run(_ context.Context, root string, raw json.RawMessage) (string, error) {
+func (t readTool) Run(ctx context.Context, root string, raw json.RawMessage) (string, error) {
+	res, err := t.RunResult(ctx, root, raw)
+	return res.Text, err
+}
+
+func (readTool) RunResult(_ context.Context, root string, raw json.RawMessage) (Result, error) {
 	var args readArgs
 	if err := json.Unmarshal(raw, &args); err != nil {
-		return "", fmt.Errorf("invalid arguments: %w", err)
+		return Result{}, fmt.Errorf("invalid arguments: %w", err)
 	}
 	abs, _, _, err := resolvePath(root, args.Path)
 	if err != nil {
-		return "", err
+		return Result{}, err
 	}
 	info, err := os.Stat(abs)
 	if err != nil {
-		return "", err
+		return Result{}, err
 	}
 	if info.IsDir() {
 		if args.Offset > 0 || args.Limit > 0 {
-			return "", fmt.Errorf("offset and limit apply only to files, not directories")
+			return Result{}, fmt.Errorf("offset and limit apply only to files, not directories")
 		}
-		return listDirImmediate(abs)
+		out, err := listDirImmediate(abs)
+		return Result{Text: out}, err
+	}
+	if _, ok := image.Sniff(abs); ok {
+		data, err := image.ReadBytes(abs)
+		if err != nil {
+			return Result{}, err
+		}
+		f, err := image.FitBytes(data, filepath.Base(abs))
+		if err != nil {
+			return Result{}, err
+		}
+		// Say so when the pixels changed: coordinates the model reads off the
+		// image are in the scaled size.
+		desc := fmt.Sprintf("%s (%dx%d)", f.Ref.Name, f.W, f.H)
+		if f.Resized() {
+			desc = fmt.Sprintf("%s, resized from %dx%d to %dx%d", f.Ref.Name, f.SrcW, f.SrcH, f.W, f.H)
+		}
+		return Result{Text: "[image " + desc + " attached below]", Images: []image.Ref{f.Ref}}, nil
 	}
 
 	data, err := os.ReadFile(abs)
 	if err != nil {
-		return "", err
+		return Result{}, err
 	}
 
 	text := string(data)
@@ -126,7 +153,7 @@ func (readTool) Run(_ context.Context, root string, raw json.RawMessage) (string
 	if out == "" && len(lines) == 0 {
 		out = "[empty file]"
 	}
-	return out, nil
+	return Result{Text: out}, nil
 }
 
 func listDirImmediate(abs string) (string, error) {
