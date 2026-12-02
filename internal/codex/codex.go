@@ -51,8 +51,9 @@ const (
 
 	// clientVersion is the Codex CLI release zeta presents to the models
 	// endpoint, which rejects a request without one (400, "client_version
-	// Field required") and filters the catalog by it.
-	clientVersion = "0.160.1"
+	// Field required") and filters the catalog by it: a model gated above
+	// this version is not listed, so keep it at a current Codex CLI release.
+	clientVersion = "0.172.0"
 
 	cacheFile   = "codex-models.json"
 	httpTimeout = 20 * time.Second
