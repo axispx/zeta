@@ -60,8 +60,8 @@ type Session struct {
 //
 // Branch is safe to refresh per turn because it feeds the trailing environment
 // block (prompt.Environment, appended by RequestMsgs after the history), not
-// the prefix. Only the last message of the request moves, so system, mode, and
-// the durable history stay byte-identical and keep their cache hit.
+// the prefix. Only the last message of the request moves, so the system prompt
+// and durable history stay byte-identical and keep their cache hit.
 func (s *Session) RefreshWorkspace() {
 	s.WS.RefreshBranch()
 }
@@ -80,7 +80,7 @@ func (s *Session) RequestMsgs() []ai.Message {
 	return RequestMsgs(s.WS, s.History, s.Todos)
 }
 
-// Tools returns the tool set for the session's mode.
+// Tools returns the tool set for the session.
 func (s *Session) Tools() []tools.Tool {
 	return TurnTools(s.Todos)
 }
@@ -168,9 +168,9 @@ func AutoReply(kind WaitKind) (Reply, bool) {
 // Run starts one turn's tool loop over this session's state. Composed here so
 // every client runs the same wiring — this session's tools, root, gate, and
 // request assembly — with d answering gated calls.
-func (s *Session) Run(ctx context.Context, client *ai.Client, d Decider, steer func() []ai.Message) <-chan Event {
+func (s *Session) Run(ctx context.Context, d Decider, steer func() []ai.Message) <-chan Event {
 	cfg := Config{
-		Client:  client,
+		Client:  s.Client,
 		Tools:   s.Tools(),
 		Root:    s.WS.Abs,
 		Decider: d,
@@ -183,13 +183,8 @@ func (s *Session) Run(ctx context.Context, client *ai.Client, d Decider, steer f
 	return cfg.Run(ctx, s.RequestMsgs())
 }
 
-// Persisted reports whether the session has been written to disk.
-func (s *Session) Persisted() bool {
-	return s.Log != nil && s.Log.Persisted()
-}
-
 // ResetContext drops the last provider measurement. Call whenever the request
-// prefix changes (model, mode, or session switch): the measurement described a
+// prefix changes (model or session switch): the measurement described a
 // request this session will no longer send.
 func (s *Session) ResetContext() {
 	s.ContextTokens = 0
@@ -232,16 +227,6 @@ func (s *Session) WantsTitle() bool {
 	return s.Log != nil && !s.TitlePending && s.Log.Name == ""
 }
 
-// GenerateTitle asks the client to name the session from prompt. The caller
-// owns TitlePending and persists the result with ApplyTitle.
-func (s *Session) GenerateTitle(ctx context.Context, client *ai.Client, prompt string) (string, error) {
-	prompt = strings.TrimSpace(prompt)
-	if client == nil || prompt == "" {
-		return "", nil
-	}
-	return client.SessionTitle(ctx, prompt)
-}
-
 // ApplyTitle persists a generated session name. Blank names are a no-op.
 func (s *Session) ApplyTitle(name string) error {
 	if s.Log == nil || strings.TrimSpace(name) == "" {
@@ -251,15 +236,14 @@ func (s *Session) ApplyTitle(name string) error {
 }
 
 // CompactConfig builds the compaction thresholds from this session's prompt
-// overhead and the caller's model context window.
-func (s *Session) CompactConfig(cfg config.Config) compact.Config {
+// overhead and active model context window.
+func (s *Session) CompactConfig() compact.Config {
 	overhead := compact.Estimate([]ai.Message{
 		{Role: ai.RoleSystem, Text: prompt.System(s.WS)},
-		{Role: ai.RoleDeveloper, Text: prompt.Instructions()},
 		{Role: ai.RoleDeveloper, Text: prompt.Environment(s.WS)},
 	})
 	return compact.Config{
-		ContextWindow: cfg.ContextWindow(),
+		ContextWindow: s.Cfg.ContextWindow(),
 		Overhead:      overhead + compact.DefaultToolsOverhead,
 		// The provider's own count for the last request in this session, when
 		// we have one, so the budget check is exact instead of chars/4.
@@ -272,7 +256,7 @@ func (s *Session) CompactConfig(cfg config.Config) compact.Config {
 // prompt and tool definitions as a live turn, so the summarizer's request
 // prefix is byte-identical to the conversation's and the provider serves the
 // history it is summarizing from cache instead of charging full uncached input
-// for it. A model or mode change between the turn and the compaction would
+// for it. A model change between the turn and the compaction would
 // forfeit that, which is why compaction snapshots this at the turn boundary.
 func (s *Session) CompactPrefix() compact.Prefix {
 	return compact.Prefix{
@@ -281,17 +265,16 @@ func (s *Session) CompactPrefix() compact.Prefix {
 	}
 }
 
-// ShouldAutoCompact reports whether the next turn should compact first. client
-// must be non-nil — it runs the summarizer.
-func (s *Session) ShouldAutoCompact(client *ai.Client, cfg config.Config) bool {
-	if client == nil || len(s.History) == 0 {
+// ShouldAutoCompact reports whether the next turn should compact first.
+func (s *Session) ShouldAutoCompact() bool {
+	if s.Client == nil || len(s.History) == 0 {
 		return false
 	}
-	c := s.CompactConfig(cfg)
+	c := s.CompactConfig()
 	if c.ContextWindow <= 0 {
 		return false
 	}
-	if client.NativeCompaction() {
+	if s.Client.NativeCompaction() {
 		// The provider compacts the whole history, so there is no head to find:
 		// being over budget is enough.
 		return compact.OverBudget(s.History, c)

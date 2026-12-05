@@ -94,8 +94,8 @@ func (c *codexClient) newTurn()               { c.turn.reset() }
 // keeps the conversation, not OpenAI.
 type codexRequest struct {
 	Model             string          `json:"model"`
-	Instructions      string          `json:"instructions,omitempty"`
-	Input             []any           `json:"input"`
+	Instructions      string           `json:"instructions,omitempty"`
+	Input             []codexInputItem `json:"input"`
 	Tools             []codexTool     `json:"tools,omitempty"`
 	ToolChoice        string          `json:"tool_choice,omitempty"`
 	ParallelToolCalls bool            `json:"parallel_tool_calls"`
@@ -187,9 +187,9 @@ func (c *codexClient) requestBody(model, effort string, msgs []Message, tools []
 // todos, a slash-skill playbook). It stays an input item, in place, as a
 // developer message: folded into instructions it would sit ahead of the whole
 // history, and every change to it would re-bill the transcript.
-func codexInput(msgs []Message) (string, []any, error) {
+func codexInput(msgs []Message) (string, []codexInputItem, error) {
 	var instructions []string
-	input := make([]any, 0, len(msgs))
+	input := make([]codexInputItem, 0, len(msgs))
 	head := true // still in the leading system/developer run
 	for _, m := range msgs {
 		if head && m.Role != RoleSystem && m.Role != RoleDeveloper {
@@ -358,20 +358,9 @@ func (c *codexClient) complete(ctx context.Context, model, effort string, msgs [
 	}
 	defer resp.Body.Close()
 
-	acc := codexAccumulator{}
-	frames := newSSEFrames(resp.Body)
-	for {
-		payload, ok, err := frames.next()
-		if err != nil {
-			return "", fmt.Errorf("codex stream: %w", err)
-		}
-		if !ok {
-			break
-		}
-		acc.consume(payload)
-	}
-	if acc.err != nil {
-		return "", acc.err
+	acc, err := drainCodexSSE(resp.Body)
+	if err != nil {
+		return "", err
 	}
 	return acc.text.String(), nil
 }
@@ -386,7 +375,7 @@ func (c *codexClient) compactNative(ctx context.Context, model, effort string, m
 	if err != nil {
 		return Compaction{}, Usage{}, err
 	}
-	req.Input = append(req.Input, map[string]string{"type": "compaction_trigger"})
+	req.Input = append(req.Input, codexInputItem{Type: "compaction_trigger"})
 	// No client timeout: compacting a long history takes longer than a title.
 	resp, err := c.do(ctx, c.streaming, req)
 	if err != nil {
@@ -394,12 +383,23 @@ func (c *codexClient) compactNative(ctx context.Context, model, effort string, m
 	}
 	defer resp.Body.Close()
 
+	acc, err := drainCodexSSE(resp.Body)
+	if err != nil {
+		return Compaction{}, Usage{}, err
+	}
+	if acc.compaction == "" {
+		return Compaction{}, Usage{}, errors.New("codex: the backend returned no compaction item")
+	}
+	return Compaction{Content: acc.compaction, Model: model}, acc.usage, nil
+}
+
+func drainCodexSSE(r io.Reader) (codexAccumulator, error) {
 	acc := codexAccumulator{}
-	frames := newSSEFrames(resp.Body)
+	frames := newSSEFrames(r)
 	for {
 		payload, ok, err := frames.next()
 		if err != nil {
-			return Compaction{}, Usage{}, fmt.Errorf("codex stream: %w", err)
+			return codexAccumulator{}, fmt.Errorf("codex stream: %w", err)
 		}
 		if !ok {
 			break
@@ -407,12 +407,9 @@ func (c *codexClient) compactNative(ctx context.Context, model, effort string, m
 		acc.consume(payload)
 	}
 	if acc.err != nil {
-		return Compaction{}, Usage{}, acc.err
+		return codexAccumulator{}, acc.err
 	}
-	if acc.compaction == "" {
-		return Compaction{}, Usage{}, errors.New("codex: the backend returned no compaction item")
-	}
-	return Compaction{Content: acc.compaction, Model: model}, acc.usage, nil
+	return acc, nil
 }
 
 // do posts body to the Responses endpoint and returns a successful response.

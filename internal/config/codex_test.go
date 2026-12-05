@@ -91,7 +91,7 @@ func TestCodexPreset(t *testing.T) {
 	if pre.ID != codex.ProviderID || pre.BaseURL != codex.BaseURL || pre.Name == "" {
 		t.Fatalf("preset = %#v", pre)
 	}
-	if len(pre.Models) != 2 || pre.DefaultModel != "gpt-6-sol" {
+	if len(pre.Models) != 2 {
 		t.Fatalf("preset = %#v", pre)
 	}
 	m := pre.Models["gpt-6-sol"]

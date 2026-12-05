@@ -19,12 +19,10 @@ func TestLoadFromFreshCache(t *testing.T) {
 			Name: "DeepSeek",
 			API:  "https://api.deepseek.com",
 			NPM:  "@ai-sdk/openai-compatible",
-			Env:  []string{"DEEPSEEK_API_KEY"},
 			Models: map[string]Model{
 				"deepseek-v4-flash": {
-					Name:     "V4 Flash",
-					ToolCall: true,
-					Limit:    Limit{Context: 1_000_000},
+					Name:  "V4 Flash",
+					Limit: Limit{Context: 1_000_000},
 				},
 			},
 		},

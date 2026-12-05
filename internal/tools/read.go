@@ -50,19 +50,14 @@ func (readTool) Parameters() map[string]any {
 }
 
 func (readTool) Summary(raw json.RawMessage) string {
-	var a struct {
-		Path string `json:"path"`
-	}
-	_ = json.Unmarshal(raw, &a)
-	if a.Path != "" {
-		return Read + " " + a.Path
+	if p := ArgPath(raw); p != "" {
+		return Read + " " + p
 	}
 	return Read
 }
 
 type readArgs struct {
 	Path   string `json:"path"`
-	Reason string `json:"reason"`
 	Offset int    `json:"offset"`
 	Limit  int    `json:"limit"`
 }

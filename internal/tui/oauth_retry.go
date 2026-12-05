@@ -12,8 +12,8 @@ import (
 )
 
 // authRetryResultMsg is the outcome of an async RecoverOAuth after a 401.
-// The cmd works on a config clone so Bubble Tea's value-receiver Update
-// cannot lose in-memory credential mutations; the handler installs oauth.
+// The cmd works on a config clone to avoid data races with Update; the handler
+// installs oauth onto the live config.
 type authRetryResultMsg struct {
 	providerID string
 	oauth      *config.OAuthCredential // snapshot after recover (may be dead)

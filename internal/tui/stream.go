@@ -266,11 +266,11 @@ func turnEventMsg(id int, evt harness.Event) tea.Msg {
 	}
 }
 
-func startTurn(id int, client *ai.Client, sess *harness.Session) (*turnSession, tea.Cmd) {
+func startTurn(id int, sess *harness.Session) (*turnSession, tea.Cmd) {
 	ctx, cancel := context.WithCancel(context.Background())
 	replies := make(chan harness.Reply, 1)
 	steers := &steerBox{}
-	ch := sess.Run(ctx, client, turnDecider{replies}, steers.take)
+	ch := sess.Run(ctx, turnDecider{replies}, steers.take)
 	t := &turnSession{
 		id:         id,
 		cancel:     cancel,
@@ -289,9 +289,9 @@ func (t *turn) live(id int) bool { return t.current != nil && t.current.id == id
 
 // start installs a freshly started agent loop as the active turn, allocating
 // the id that turn*Msgs are tagged with.
-func (t *turn) start(client *ai.Client, sess *harness.Session) tea.Cmd {
+func (t *turn) start(sess *harness.Session) tea.Cmd {
 	t.nextID++
-	cur, cmd := startTurn(t.nextID, client, sess)
+	cur, cmd := startTurn(t.nextID, sess)
 	t.current = cur
 	return cmd
 }

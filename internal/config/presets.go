@@ -9,11 +9,10 @@ import (
 
 // Preset is an OpenAI-compatible provider template from the models catalog.
 type Preset struct {
-	ID           string
-	Name         string
-	BaseURL      string
-	Models       map[string]ModelDef
-	DefaultModel string // preferred Active when reconnecting with that model enabled
+	ID      string
+	Name    string
+	BaseURL string
+	Models  map[string]ModelDef
 }
 
 // PresetsFromModels converts catalog presets into config presets.
@@ -29,11 +28,10 @@ func PresetsFromModels(in []models.Preset) []Preset {
 			}
 		}
 		out[i] = Preset{
-			ID:           p.ID,
-			Name:         p.Name,
-			BaseURL:      p.BaseURL,
-			Models:       mds,
-			DefaultModel: p.DefaultModel,
+			ID:      p.ID,
+			Name:    p.Name,
+			BaseURL: p.BaseURL,
+			Models:  mds,
 		}
 	}
 	return out
@@ -94,12 +92,6 @@ func (c *Config) connectPreset(pre Preset, apiKey string, oc *OAuthCredential) e
 
 	if strings.TrimSpace(c.Active) != "" {
 		return nil
-	}
-	if pre.DefaultModel != "" {
-		if m, ok := models[pre.DefaultModel]; ok && m.Enabled() {
-			c.Active = pre.ID + "/" + pre.DefaultModel
-			return nil
-		}
 	}
 	for _, id := range (Provider{Models: models}).ModelIDs() {
 		if models[id].Enabled() {

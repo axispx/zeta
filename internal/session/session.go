@@ -36,21 +36,17 @@ type ToolCall struct {
 	Arguments string `json:"arguments"`
 }
 
-// ImageRef is an image on a user turn (data: URL embedded inline).
-type ImageRef = image.Ref
-
 // Record is a chat turn loaded from the transcript (message events only).
 type Record struct {
-	Role       string     `json:"role"`
-	Text       string     `json:"text"`
-	TS         string     `json:"ts"`
-	Images     []ImageRef `json:"images,omitempty"` // user turns only
-	ToolCallID string     `json:"tool_call_id,omitempty"`
-	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
-	Label      string     `json:"label,omitempty"`  // UI label for tool rows
-	Tool       string     `json:"tool,omitempty"`   // tool name for RoleTool
-	Denied     bool       `json:"denied,omitempty"` // tool call rejected by policy/user
-	Tail       int        `json:"tail,omitempty"`   // RoleCompact: API messages retained after checkpoint
+	Role       string      `json:"role,omitempty"`
+	Text       string      `json:"text,omitempty"`
+	Images     []image.Ref `json:"images,omitempty"` // user turns only
+	ToolCallID string      `json:"tool_call_id,omitempty"`
+	ToolCalls  []ToolCall  `json:"tool_calls,omitempty"`
+	Label      string      `json:"label,omitempty"`  // UI label for tool rows
+	Tool       string      `json:"tool,omitempty"`   // tool name for RoleTool
+	Denied     bool        `json:"denied,omitempty"` // tool call rejected by policy/user
+	Tail       int         `json:"tail,omitempty"`   // RoleCompact: API messages retained after checkpoint
 	// Native is a RoleCompact provider checkpoint (opaque), and NativeModel the
 	// model id that made it and can read it. Text and Tail are unused then.
 	Native      string `json:"native,omitempty"`
@@ -66,34 +62,19 @@ type Record struct {
 
 // event is one JSONL line: session header or a message.
 type event struct {
-	Type        string     `json:"type"`
-	ID          string     `json:"id,omitempty"`
-	Created     string     `json:"created,omitempty"`
-	Role        string     `json:"role,omitempty"`
-	Text        string     `json:"text,omitempty"`
-	TS          string     `json:"ts,omitempty"`
-	Images      []ImageRef `json:"images,omitempty"`
-	ToolCallID  string     `json:"tool_call_id,omitempty"`
-	ToolCalls   []ToolCall `json:"tool_calls,omitempty"`
-	Label       string     `json:"label,omitempty"`
-	Tool        string     `json:"tool,omitempty"`
-	Denied      bool       `json:"denied,omitempty"`
-	Tail        int        `json:"tail,omitempty"`
-	Usage       *ai.Usage  `json:"usage,omitempty"`
-	Model       string     `json:"model,omitempty"`
-	Native      string     `json:"native,omitempty"`
-	NativeModel string     `json:"native_model,omitempty"`
+	Type string `json:"type"`
+	ID   string `json:"id,omitempty"`
+	Record
 }
 
 // Session is an append-only JSONL transcript for one chat.
 // A new session is in-memory only until the first Append.
 type Session struct {
-	ID      string
-	Path    string
-	Cwd     string
-	Created string
-	Name    string // display name; hydrated from index on load, set via SetName
-	onDisk  bool   // true once the JSONL exists
+	ID     string
+	Path   string
+	Cwd    string
+	Name   string // display name; hydrated from index on load, set via SetName
+	onDisk bool   // true once the JSONL exists
 }
 
 // Persisted reports whether the session transcript exists on disk.
@@ -124,10 +105,9 @@ func create(abs, dir string) *Session {
 	now := time.Now().UTC()
 	id := strings.ReplaceAll(now.Format("20060102-150405.000000000"), ".", "")
 	return &Session{
-		ID:      id,
-		Path:    filepath.Join(dir, id+".jsonl"),
-		Cwd:     abs,
-		Created: now.Format(time.RFC3339Nano),
+		ID:   id,
+		Path: filepath.Join(dir, id+".jsonl"),
+		Cwd:  abs,
 	}
 }
 
@@ -140,26 +120,7 @@ func (s *Session) Append(rec Record) error {
 	if err := s.ensureFile(); err != nil {
 		return err
 	}
-	if rec.TS == "" {
-		rec.TS = time.Now().UTC().Format(time.RFC3339Nano)
-	}
-	if err := s.writeEvent(event{
-		Type:        typeMessage,
-		Role:        rec.Role,
-		Text:        rec.Text,
-		TS:          rec.TS,
-		Images:      rec.Images,
-		ToolCallID:  rec.ToolCallID,
-		ToolCalls:   rec.ToolCalls,
-		Label:       rec.Label,
-		Tool:        rec.Tool,
-		Denied:      rec.Denied,
-		Tail:        rec.Tail,
-		Usage:       rec.Usage,
-		Model:       rec.Model,
-		Native:      rec.Native,
-		NativeModel: rec.NativeModel,
-	}); err != nil {
+	if err := s.writeEvent(event{Type: typeMessage, Record: rec}); err != nil {
 		return err
 	}
 	return s.upsertIndex()
@@ -236,13 +197,7 @@ func writeJSONLLines(path string, lines []string) error {
 		b.WriteString(line)
 		b.WriteByte('\n')
 	}
-	data := []byte(b.String())
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return fmt.Errorf("write session: %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	if err := paths.WriteFileAtomic(path, []byte(b.String()), 0o600); err != nil {
 		return fmt.Errorf("write session: %w", err)
 	}
 	return nil
@@ -266,9 +221,8 @@ func (s *Session) ensureFile() error {
 		return fmt.Errorf("create session dir: %w", err)
 	}
 	if err := s.writeEvent(event{
-		Type:    typeSession,
-		ID:      s.ID,
-		Created: s.Created,
+		Type: typeSession,
+		ID:   s.ID,
 	}); err != nil {
 		return err
 	}
@@ -325,29 +279,10 @@ func load(abs, path string) (*Session, []Record, error) {
 			if evt.ID != "" {
 				s.ID = evt.ID
 			}
-			if evt.Created != "" {
-				s.Created = evt.Created
-			}
 		case typeMessage:
-			out = append(out, Record{
-				Role:        evt.Role,
-				Text:        evt.Text,
-				TS:          evt.TS,
-				Images:      evt.Images,
-				ToolCallID:  evt.ToolCallID,
-				ToolCalls:   evt.ToolCalls,
-				Label:       evt.Label,
-				Tool:        evt.Tool,
-				Denied:      evt.Denied,
-				Tail:        evt.Tail,
-				Usage:       evt.Usage,
-				Model:       evt.Model,
-				Native:      evt.Native,
-				NativeModel: evt.NativeModel,
-			})
+			out = append(out, evt.Record)
 		default:
-			// Pre-1.0: skip deleted event types (e.g. old todos snapshots).
-			continue
+			return nil, nil, fmt.Errorf("session %s:%d: unknown event type %q", filepath.Base(path), lineNo, evt.Type)
 		}
 	}
 	if err := sc.Err(); err != nil {

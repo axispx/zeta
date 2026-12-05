@@ -16,7 +16,7 @@ func loadSession(recs []session.Record, nativeModel string) (ui []Message, histo
 	for _, r := range recs {
 		switch r.Role {
 		case session.RoleUser:
-			ui = append(ui, Message{Role: RoleUser, Text: userDisplayFromSession(r.Text, r.Images)})
+			ui = append(ui, Message{Role: RoleUser, Text: userDisplayText(r.Text, r.Images)})
 		case session.RoleAgent:
 			if r.Text != "" {
 				ui = append(ui, Message{Role: RoleAgent, Text: r.Text})

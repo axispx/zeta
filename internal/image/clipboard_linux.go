@@ -19,7 +19,7 @@ func readClipboardImageBytes() ([]byte, error) {
 		}
 	}
 	// xclip targets
-	for _, target := range []string{"image/png", "image/jpeg", "image/bmp"} {
+	for _, target := range []string{"image/png", "image/jpeg"} {
 		if data, err := tryCmd("xclip", "-selection", "clipboard", "-t", target, "-o"); err == nil && len(data) > 0 {
 			return data, nil
 		}

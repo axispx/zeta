@@ -6,6 +6,7 @@ package compact
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -13,6 +14,12 @@ import (
 	"github.com/axispx/zeta/internal/ai"
 	"github.com/axispx/zeta/internal/image"
 )
+
+//go:embed prompts/instruction.md
+var summarizerInstructionMD string
+
+//go:embed prompts/template.md
+var summaryTemplateMD string
 
 // Defaults for a simple compaction.
 const (
@@ -42,9 +49,9 @@ type Config struct {
 	Prefix        Prefix
 	// Measured is what the provider billed for the last request of this
 	// session (prompt + completion). It covers MeasuredMsgs history messages
-	// *and* the request envelope — system prompt, mode instructions, tool
-	// definitions, trailing blocks — because those were part of the prompt the
-	// provider tokenized. Do not add Overhead on top of it.
+	// *and* the request envelope — system prompt, tool definitions, trailing
+	// blocks — because those were part of the prompt the provider tokenized.
+	// Do not add Overhead on top of it.
 	Measured int
 	// MeasuredMsgs is how many history messages Measured covers, counted from
 	// the front. Everything after that point is estimated. Zero (or a value
@@ -53,7 +60,7 @@ type Config struct {
 }
 
 // Prefix is the byte-stable head of every request in a conversation: its
-// system prompt, mode instructions, and tool definitions. The summarizer sends
+// system prompt and tool definitions. The summarizer sends
 // it unchanged so the provider serves it — and the history being summarized —
 // from the conversation's prompt cache. Empty runs the summarizer standalone,
 // which costs full uncached input on a request as long as the history.
@@ -214,10 +221,7 @@ func (c Config) Budget() int {
 // OverBudget reports whether history exceeds the usable window. Unlike Needed it
 // does not ask for a head to summarize: a provider that compacts a conversation
 // itself (RunNative) has no use for one.
-func OverBudget(history []ai.Message, cfg Config) bool { return overBudget(history, cfg) }
-
-// overBudget reports whether estimated history exceeds the usable window.
-func overBudget(history []ai.Message, cfg Config) bool {
+func OverBudget(history []ai.Message, cfg Config) bool {
 	if cfg.ContextWindow <= 0 || len(history) == 0 {
 		return false
 	}
@@ -234,7 +238,7 @@ func plan(history []ai.Message, cfg Config, force bool) (Split, bool) {
 	if len(history) == 0 {
 		return Split{}, false
 	}
-	if !force && !overBudget(history, cfg) {
+	if !force && !OverBudget(history, cfg) {
 		return Split{}, false
 	}
 	split := Select(history, cfg.keep())
@@ -335,10 +339,6 @@ func Select(history []ai.Message, keepTokens int) Split {
 			break
 		}
 	}
-	// Newest turn always stays, even when oversized.
-	if first >= len(starts) {
-		first = len(starts) - 1
-	}
 
 	i := starts[first]
 	if first == len(starts)-1 && turnTokens(rest, starts, first) > keepTokens {
@@ -435,7 +435,7 @@ func BuildPrompt(prefix, head []ai.Message, previousSummary string) []ai.Message
 // the summarizer no longer gets from its own system prompt.
 func summarizeInstruction(previousSummary string) string {
 	var b strings.Builder
-	b.WriteString(summarizerInstruction())
+	b.WriteString(strings.TrimSpace(summarizerInstructionMD))
 	if prev := strings.TrimSpace(previousSummary); prev != "" {
 		b.WriteString("\n\nRevise the handoff note in <previous-summary> using the conversation above.\n")
 		b.WriteString("Keep what still applies, drop what does not, and add new facts from the history.\n")
@@ -444,33 +444,21 @@ func summarizeInstruction(previousSummary string) string {
 		b.WriteString("\n</previous-summary>")
 	}
 	b.WriteString("\n\n")
-	b.WriteString(summaryTemplate())
+	b.WriteString(strings.TrimSpace(summaryTemplateMD))
 	return b.String()
-}
-
-// RunIfNeeded summarizes history only when Needed (over budget with a freeable head).
-// On summarizer failure, returns a non-nil error and leaves history unchanged.
-func RunIfNeeded(ctx context.Context, c Completer, history []ai.Message, cfg Config) (Result, error) {
-	return run(ctx, c, history, cfg, false)
-}
-
-// RunForced summarizes when there is a freeable head, ignoring the budget check.
-// Used by manual /compact. A context window is optional (only gates oversized summarizer prompts).
-func RunForced(ctx context.Context, c Completer, history []ai.Message, cfg Config) (Result, error) {
-	return run(ctx, c, history, cfg, true)
 }
 
 // maxPasses bounds a chunked compaction: each pass summarizes one window-sized
 // slice of the head, so a history several windows long needs a few.
 const maxPasses = 6
 
-// run summarizes history into a checkpoint + recent tail.
+// Run summarizes history into a checkpoint + recent tail.
 // force=false requires over-budget; force=true only needs a non-empty head.
 //
 // When the head is too large for one summarizer request, it is summarized
 // oldest-first in slices that fit (see summarize), and the loop repeats until
 // the history is within budget. The rest of the head stays raw in between.
-func run(ctx context.Context, c Completer, history []ai.Message, cfg Config, force bool) (Result, error) {
+func Run(ctx context.Context, c Completer, history []ai.Message, cfg Config, force bool) (Result, error) {
 	if c == nil {
 		return Result{}, fmt.Errorf("compact: nil completer")
 	}

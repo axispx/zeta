@@ -26,3 +26,17 @@ func EnsureHome() error {
 	}
 	return os.MkdirAll(dir, 0o700)
 }
+
+// WriteFileAtomic writes data to path via a sibling .tmp file and rename,
+// cleaning up the temp file on rename failure.
+func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, perm); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}

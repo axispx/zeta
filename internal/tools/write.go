@@ -42,12 +42,8 @@ func (writeTool) Parameters() map[string]any {
 }
 
 func (writeTool) Summary(raw json.RawMessage) string {
-	var a struct {
-		Path string `json:"path"`
-	}
-	_ = json.Unmarshal(raw, &a)
-	if a.Path != "" {
-		return Write + " " + a.Path
+	if p := ArgPath(raw); p != "" {
+		return Write + " " + p
 	}
 	return Write
 }
@@ -58,11 +54,13 @@ type writeArgs struct {
 }
 
 func planWrite(root string, args writeArgs) (fileChange, error) {
-	abs, _, _, err := resolvePath(root, args.Path)
+	abs, rel, outside, err := resolvePath(root, args.Path)
 	if err != nil {
 		return fileChange{}, err
 	}
-	rel := displayPath(root, abs)
+	if outside {
+		rel = abs
+	}
 	var before string
 	data, err := os.ReadFile(abs)
 	if err != nil {

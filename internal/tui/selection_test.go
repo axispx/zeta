@@ -8,6 +8,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
+func extractSelectionString(content string, start, end selPos) string {
+	return extractSelection(strings.Split(content, "\n"), start, end)
+}
+
 func TestExtractSelectionSingleLine(t *testing.T) {
 	content := "hello world"
 	got := extractSelectionString(content, selPos{0, 6}, selPos{0, 10})

@@ -310,7 +310,7 @@ func (m *Model) renderFileOverlay(width int) string {
 	}
 	f := m.overlay.files
 	innerW, contentW := overlayWidths(width)
-	ink := m.term.chrome.OverlayInk()
+	ink := styles.PlainOverlayInk()
 
 	var body string
 	switch {

@@ -16,14 +16,10 @@ const (
 	statusRunning   = "Running"
 	statusSearching = "Searching"
 	statusFetching  = "Fetching"
-
-	// busyStatusRows is blank + spinner so the label is not flush against the
-	// transcript. layout() sizes the viewport for this.
-	busyStatusRows = 2
 )
 
 // turnStatusLine is the busy indicator above the input while a turn runs.
-// Height is always busyStatusRows when non-empty (see gapHeight).
+// Height is always 2 rows (blank + spinner) when non-empty (see gapHeight).
 func (m *Model) turnStatusLine() string {
 	label := m.busyLabel()
 	if label == "" {
@@ -34,7 +30,7 @@ func (m *Model) turnStatusLine() string {
 }
 
 // gapContent is the in-flow slot between transcript and input: panel
-// (permission / ask / plan), busy status, follow-ups, copy flash, or empty.
+// (permission / ask), busy status, follow-ups, copy flash, or empty.
 // Filter overlays are not in-flow — they float over the transcript bottom
 // (pinOverlayBottom) so opening a picker does not resize the viewport.
 //

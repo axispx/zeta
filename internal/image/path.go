@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode"
 )
 
 // NormalizePath turns a pasted path or file:// URL into a local filesystem path.
@@ -37,10 +36,6 @@ func NormalizePath(pasted string) (string, bool) {
 		if dec, err := url.PathUnescape(p); err == nil {
 			p = dec
 		}
-		// Windows file:///C:/foo
-		if len(p) >= 3 && p[0] == '/' && unicode.IsLetter(rune(p[1])) && p[2] == ':' {
-			p = p[1:]
-		}
 		s = p
 	}
 
@@ -55,7 +50,7 @@ func NormalizePath(pasted string) (string, bool) {
 	}
 	// Single token preferred; allow spaces only if it looks like a path.
 	if strings.ContainsAny(s, " \t") {
-		if !strings.ContainsAny(s, `/\`) && !looksLikeWindowsPath(s) {
+		if !strings.ContainsAny(s, `/\`) {
 			return "", false
 		}
 	}
@@ -118,13 +113,6 @@ func lightUnescape(s string) string {
 		b.WriteByte(s[i])
 	}
 	return b.String()
-}
-
-func looksLikeWindowsPath(s string) bool {
-	if len(s) >= 3 && unicode.IsLetter(rune(s[0])) && s[1] == ':' && (s[2] == '\\' || s[2] == '/') {
-		return true
-	}
-	return strings.HasPrefix(s, `\\`)
 }
 
 // Abs resolves a normalized path to an absolute path.

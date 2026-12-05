@@ -27,7 +27,7 @@ func TestDataURLFromBytesAndPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ref.MIME != MIMEPNG || ref.Name != "a.png" || !strings.HasPrefix(ref.URL, "data:image/png;base64,") {
+	if ref.Name != "a.png" || !strings.HasPrefix(ref.URL, "data:image/png;base64,") {
 		t.Fatalf("ref=%+v", ref)
 	}
 
@@ -55,5 +55,25 @@ func TestSniffRejectsOversized(t *testing.T) {
 	}
 	if _, ok := Sniff(okPath); !ok {
 		t.Fatal("expected sniff ok")
+	}
+
+	bigPath := filepath.Join(dir, "big.png")
+	f, err := os.Create(bigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write(hdr); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Truncate(MaxImageBytes + 1); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := Sniff(bigPath); ok {
+		t.Fatal("expected oversized png to be rejected")
 	}
 }

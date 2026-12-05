@@ -237,7 +237,7 @@ func TestResetPromptHistory(t *testing.T) {
 func TestPromptHistoryDraftImagesRoundTrip(t *testing.T) {
 	const dataURL = "data:image/png;base64,iVBORw0KGgo="
 	m := histModel("prior")
-	m.insertImageAttach(image.Ref{URL: dataURL, MIME: "image/png", Name: "draft.png"})
+	m.insertImageAttach(image.Ref{URL: dataURL, Name: "draft.png"})
 	draftVal := m.composer.textarea.Value()
 
 	if !m.handlePromptHistoryKey(histKey("up")) {

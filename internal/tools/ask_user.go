@@ -181,17 +181,14 @@ func (askUserTool) Parameters() map[string]any {
 
 func (askUserTool) Summary(raw json.RawMessage) string {
 	args, err := ParseAskUserArgs(raw)
-	if err != nil || len(args.Questions) == 0 {
+	if err != nil {
 		return AskUser
 	}
-	q := args.Questions[0]
-	if h := strings.TrimSpace(q.Header); h != "" {
-		if len(args.Questions) == 1 {
-			return "ask " + h
-		}
-		return fmt.Sprintf("ask %s (+%d)", h, len(args.Questions)-1)
+	h := args.Questions[0].Header
+	if len(args.Questions) == 1 {
+		return "ask " + h
 	}
-	return AskUser
+	return fmt.Sprintf("ask %s (+%d)", h, len(args.Questions)-1)
 }
 
 // Run is not used when the harness answers interactively; the agent injects the

@@ -90,13 +90,28 @@ type Model struct {
 // entitlement-gated server-side, which is why it is discovered rather than
 // bundled: plan memberships differ, and slugs come and go.
 func Models(ctx context.Context, accessToken, accountID string) ([]Model, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ModelsURL, nil)
+	var raw modelsResponse
+	err := getJSON(ctx, "codex models", ModelsURL, accessToken, accountID, map[string]string{
+		"client_version": clientVersion,
+	}, 4<<20, &raw)
 	if err != nil {
 		return nil, err
 	}
-	q := req.URL.Query()
-	q.Set("client_version", clientVersion)
-	req.URL.RawQuery = q.Encode()
+	return raw.models(), nil
+}
+
+func getJSON(ctx context.Context, label, rawURL, accessToken, accountID string, query map[string]string, maxBytes int64, dst any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return err
+	}
+	if len(query) > 0 {
+		q := req.URL.Query()
+		for k, v := range query {
+			q.Set(k, v)
+		}
+		req.URL.RawQuery = q.Encode()
+	}
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(accessToken))
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("originator", originator)
@@ -108,22 +123,20 @@ func Models(ctx context.Context, accessToken, accountID string) ([]Model, error)
 	client := &http.Client{Timeout: httpTimeout}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("codex models: %w", err)
+		return fmt.Errorf("%s: %w", label, err)
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes))
 	if err != nil {
-		return nil, fmt.Errorf("codex models: %w", err)
+		return fmt.Errorf("%s: %w", label, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("codex models: %s (status %d)", strings.TrimSpace(string(body)), resp.StatusCode)
+		return fmt.Errorf("%s: %s (status %d)", label, strings.TrimSpace(string(body)), resp.StatusCode)
 	}
-
-	var raw modelsResponse
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return nil, fmt.Errorf("codex models: parse: %w", err)
+	if err := json.Unmarshal(body, dst); err != nil {
+		return fmt.Errorf("%s: parse: %w", label, err)
 	}
-	return raw.models(), nil
+	return nil
 }
 
 type modelsResponse struct {
@@ -226,9 +239,5 @@ func SaveModels(models []Model) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return paths.WriteFileAtomic(path, data, 0o644)
 }

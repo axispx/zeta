@@ -75,7 +75,7 @@ func (m *Model) startCompact() tea.Cmd {
 // runCompact starts an async compact. Auto kind continues into a turn when done.
 func (m *Model) runCompact(kind compactKind, titlePrompt string) tea.Cmd {
 	hist := append([]ai.Message(nil), m.session.History...)
-	cfg := m.session.CompactConfig(m.session.Cfg)
+	cfg := m.session.CompactConfig()
 	cfg.Prefix = m.session.CompactPrefix()
 	client := m.session.Client
 	force := kind == compactManual
@@ -124,12 +124,11 @@ func (m *Model) resumeTurn() tea.Cmd {
 		return nil
 	}
 	m.session.RefreshWorkspace()
-	cmds := []tea.Cmd{m.turn.start(m.session.Client, &m.session), m.spinner.Tick}
+	cmds := []tea.Cmd{m.turn.start(&m.session), m.spinner.Tick}
 	for _, p := range m.turn.carried {
 		m.turn.current.steers.push(p)
 	}
 	m.turn.carried = nil
-	m.afterQueueChange()
 	m.layoutPreservingBottom()
 	return tea.Batch(cmds...)
 }
@@ -155,10 +154,7 @@ func runCompaction(ctx context.Context, client *ai.Client, hist []ai.Message, cf
 		// A failed native request leaves the history untouched; the summarizer
 		// reads the same history, so it is a safe second try.
 	}
-	if force {
-		return compact.RunForced(ctx, client, hist, cfg)
-	}
-	return compact.RunIfNeeded(ctx, client, hist, cfg)
+	return compact.Run(ctx, client, hist, cfg, force)
 }
 
 // cancelCompact aborts an in-flight compact (Esc). The async cmd still returns
@@ -233,7 +229,7 @@ func (m *Model) applyCompactResult(res compact.Result) {
 	// gone. Re-base on an estimate of the new history: the footer shows the
 	// shrink immediately, and the next auto-compact check measures only what is
 	// appended from here (see compact.usedTokens).
-	m.session.ContextTokens = int64(compact.Estimate(res.History) + m.session.CompactConfig(m.session.Cfg).Overhead)
+	m.session.ContextTokens = int64(compact.Estimate(res.History) + m.session.CompactConfig().Overhead)
 	m.session.ContextMsgs = len(m.session.History)
 	m.transcript.messages = append(m.transcript.messages, Message{Role: RoleSystem, Text: compactDividerText})
 	rec := session.Record{

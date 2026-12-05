@@ -203,7 +203,7 @@ func (m *Model) decidePermission(d permission.Decision, reason string) {
 	}
 	m.sendReply(reply)
 	m.panel.clear()
-	m.afterPanelChange()
+	m.relayoutIfReady()
 }
 
 // abandonPermission sends Deny so the agent unblocks on the same path as a
@@ -343,7 +343,7 @@ func (m *Model) handlePermissionMotion(msg tea.MouseMotionMsg) bool {
 
 func (m *Model) permissionTitleH() int {
 	_, contentW := overlayWidths(m.term.width)
-	ink := m.term.chrome.OverlayInk()
+	ink := styles.PlainOverlayInk()
 	return lipgloss.Height(m.renderPermissionTitle(contentW, ink))
 }
 
@@ -354,11 +354,11 @@ func (m *Model) renderPermission(width int) string {
 	}
 	p.syncReason()
 	_, contentW := overlayWidths(width)
-	ink := m.term.chrome.OverlayInk()
+	ink := styles.PlainOverlayInk()
 
 	body := m.renderPermissionTitle(contentW, ink) + p.list.render(contentW, ink) +
 		"\n\n" + padPanel(ink.Hint.Width(contentW-panelGutter).Render(permFooter), panelGutter)
-	return renderPanelFrame(m.term.chrome, width, body)
+	return renderPanelFrame(width, body)
 }
 
 // renderPermissionTitle is the question the rows answer, then the payload it is

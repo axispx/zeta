@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/axispx/zeta/internal/ai"
+	"github.com/axispx/zeta/internal/image"
 	"github.com/axispx/zeta/internal/session"
 )
 
@@ -57,8 +58,8 @@ func TestRebuildAPIHistoryImages(t *testing.T) {
 		{
 			Role: session.RoleUser,
 			Text: "see this",
-			Images: []session.ImageRef{
-				{URL: "data:image/png;base64,AAAA", MIME: "image/png", Name: "a.png"},
+			Images: []image.Ref{
+				{URL: "data:image/png;base64,AAAA", Name: "a.png"},
 			},
 		},
 	}

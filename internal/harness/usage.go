@@ -7,13 +7,11 @@ import (
 
 // ModelUsage is one model's share of a session's token accounting.
 type ModelUsage struct {
-	Name       string // display name; "" when the provider/model is unknown
-	Input      int64
-	Output     int64
-	Total      int64
-	Cached     int64
-	CacheWrite int64
-	Responses  int
+	Name   string // display name; "" when the provider/model is unknown
+	Input  int64
+	Output int64
+	Total  int64
+	Cached int64
 }
 
 // Usage is provider-reported token accounting totalled over a session's
@@ -74,12 +72,10 @@ func (u *Usage) Add(model string, v ai.Usage) {
 	u.CacheReported = u.CacheReported || v.CacheReported
 
 	m := u.bucket(model)
-	m.Responses++
 	m.Input += v.PromptTokens
 	m.Output += v.CompletionTokens
 	m.Total += total
 	m.Cached += v.CachedTokens
-	m.CacheWrite += v.CacheWriteTokens
 }
 
 // Empty reports whether nothing has been totalled yet.

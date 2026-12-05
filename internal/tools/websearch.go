@@ -144,12 +144,10 @@ type mcpParams struct {
 type mcpResult struct {
 	Result struct {
 		Content []struct {
-			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"content"`
 	} `json:"result"`
 	Error *struct {
-		Code    int    `json:"code"`
 		Message string `json:"message"`
 	} `json:"error"`
 }

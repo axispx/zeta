@@ -193,7 +193,7 @@ func TestRenderEditCallShowsPath(t *testing.T) {
 }
 
 func TestCountDiffLines(t *testing.T) {
-	adds, dels := countDiffLines("--- a\n+++ b\n@@ -1 +1,2 @@\n-old\n+new\n+extra\n")
+	adds, dels, _ := formatUnifiedDiff("--- a\n+++ b\n@@ -1 +1,2 @@\n-old\n+new\n+extra\n")
 	if adds != 2 || dels != 1 {
 		t.Fatalf("adds=%d dels=%d", adds, dels)
 	}

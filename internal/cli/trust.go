@@ -72,7 +72,7 @@ func ensureTrusted(in io.Reader, out io.Writer) error {
 		Msg:   "Trust folder " + workspace.DisplayPath(target) + "?",
 	})
 	defer func() {
-		_ = writeTrustStatus(out, term.ClearStatus(""))
+		_ = writeTrustStatus(out, term.ClearStatus())
 	}()
 
 	line, err := readLine(in)

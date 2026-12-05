@@ -10,8 +10,7 @@ type previewer interface {
 
 // Preview returns a side-effect preview for the permission prompt, or "" when
 // Summary already carries everything the UI needs (bash command, read path, …).
-// Edit/write return a unified diff without writing. Looks up name in ts only
-// (does not fall back to Build), matching the active tool set for the turn.
+// Edit/write return a unified diff without writing.
 func Preview(ts []Tool, name, root string, raw json.RawMessage) string {
 	t, ok := ByName(ts, name)
 	if !ok {

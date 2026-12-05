@@ -52,11 +52,8 @@ type OAuthCredential struct {
 	// AccountID is the account the tokens are scoped to, sent as
 	// chatgpt-account-id by providers that need it (codex).
 	AccountID string `json:"account_id,omitempty"`
-	// ExpiresAt is unix millis. New tokens always get a concrete expiry
-	// (provider expires_in, or oauthDefaultTTLMs when omitted). 0 is legacy
-	// "unknown" and skips proactive refresh — RecoverOAuth handles 401s.
-	ExpiresAt int64  `json:"expires_at"`
-	TokenType string `json:"token_type"` // "bearer"
+	// ExpiresAt is unix millis (provider expires_in, or oauthDefaultTTLMs when omitted).
+	ExpiresAt int64 `json:"expires_at"`
 	// RefreshFailed marks a refresh token rejected by the provider
 	// (invalid_grant). Refresh short-circuits until the user signs in again.
 	RefreshFailed bool `json:"refresh_failed,omitempty"`
@@ -248,16 +245,11 @@ func choiceName(p Provider, providerID, modelID string) string {
 
 // Path returns $ZETA_HOME/config.json, or ~/.zeta/config.json.
 func Path() string {
-	d := Dir()
+	d := paths.Home()
 	if d == "" {
 		return ""
 	}
 	return filepath.Join(d, "config.json")
-}
-
-// Dir returns the zeta home directory ($ZETA_HOME or ~/.zeta).
-func Dir() string {
-	return paths.Home()
 }
 
 // Load reads and parses the config file. Missing file returns empty Config + nil error.
@@ -291,14 +283,6 @@ func readConfigFile(path string) (Config, error) {
 }
 
 func parseConfig(data []byte) (Config, error) {
-	var probe struct {
-		Providers json.RawMessage `json:"providers"`
-	}
-	_ = json.Unmarshal(data, &probe)
-	if len(probe.Providers) > 0 && probe.Providers[0] == '[' {
-		return Config{}, fmt.Errorf("unsupported config: providers must be a map keyed by id, not an array")
-	}
-
 	var cfg Config
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return Config{}, fmt.Errorf("parse config: %w", err)
@@ -333,12 +317,7 @@ func (c *Config) saveUnlocked(path string) error {
 		return fmt.Errorf("marshal config: %w", err)
 	}
 	data = append(data, '\n')
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return fmt.Errorf("write config: %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	if err := paths.WriteFileAtomic(path, data, 0o600); err != nil {
 		return fmt.Errorf("write config: %w", err)
 	}
 	return nil
@@ -433,22 +412,17 @@ func (c *Config) ActiveChoice() (ModelChoice, bool) {
 	}, true
 }
 
-// ActiveProvider returns the provider from cfg.Active.
-func (c *Config) ActiveProvider() (Provider, bool) {
-	provider, _, err := ParseModelID(c.Active)
+func (c *Config) activeModel() (ModelDef, bool) {
+	provider, model, err := ParseModelID(c.Active)
 	if err != nil {
-		return Provider{}, false
+		return ModelDef{}, false
 	}
-	return c.Provider(provider)
-}
-
-// ActiveModelID returns the model id from cfg.Active.
-func (c *Config) ActiveModelID() string {
-	_, model, err := ParseModelID(c.Active)
-	if err != nil {
-		return ""
+	p, ok := c.Provider(provider)
+	if !ok {
+		return ModelDef{}, false
 	}
-	return model
+	m, ok := p.Models[model]
+	return m, ok
 }
 
 // ModelChoices returns all enabled provider+model pairs for the picker, sorted by name.
@@ -492,12 +466,7 @@ func (c *Config) ModelName() string {
 
 // ContextWindow returns the active model's context window in tokens, or 0.
 func (c *Config) ContextWindow() int {
-	p, ok := c.ActiveProvider()
-	id := c.ActiveModelID()
-	if !ok || id == "" {
-		return 0
-	}
-	m, ok := p.Models[id]
+	m, ok := c.activeModel()
 	if !ok {
 		return 0
 	}
@@ -506,22 +475,20 @@ func (c *Config) ContextWindow() int {
 
 // ActiveReasoningEffort is the active model's reasoning_effort, or "".
 func (c *Config) ActiveReasoningEffort() string {
-	p, ok := c.ActiveProvider()
-	id := c.ActiveModelID()
-	if !ok || id == "" {
+	m, ok := c.activeModel()
+	if !ok {
 		return ""
 	}
-	return strings.TrimSpace(p.Models[id].ReasoningEffort)
+	return strings.TrimSpace(m.ReasoningEffort)
 }
 
 // ActiveFast reports whether fast mode is on for the active model.
 func (c *Config) ActiveFast() bool {
-	p, ok := c.ActiveProvider()
-	id := c.ActiveModelID()
-	if !ok || id == "" {
+	m, ok := c.activeModel()
+	if !ok {
 		return false
 	}
-	return p.Models[id].ServiceTier() != ""
+	return m.ServiceTier() != ""
 }
 
 // SetActive sets the active model as provider_id/model_id.

@@ -114,15 +114,20 @@ type interactiveTool interface {
 	Interactive() bool
 }
 
-// Interactive reports whether a named tool requires a harness decision and
-// never runs via Tool.Run on its own. Looks up the tool in Build().
-func Interactive(name string) bool {
-	t, ok := ByName(Build(), name)
-	if !ok {
-		return false
+var interactiveTools = func() map[string]bool {
+	m := map[string]bool{}
+	for _, t := range Build() {
+		if it, ok := t.(interactiveTool); ok && it.Interactive() {
+			m[t.Name()] = true
+		}
 	}
-	it, ok := t.(interactiveTool)
-	return ok && it.Interactive()
+	return m
+}()
+
+// Interactive reports whether a named tool requires a harness decision and
+// never runs via Tool.Run on its own.
+func Interactive(name string) bool {
+	return interactiveTools[name]
 }
 
 // Run executes a named tool from the set. Failures return an error string
@@ -130,9 +135,6 @@ func Interactive(name string) bool {
 func Run(ctx context.Context, ts []Tool, root, name string, args json.RawMessage) string {
 	t, ok := ByName(ts, name)
 	if !ok {
-		if _, exists := ByName(Build(), name); exists {
-			return fmt.Sprintf("error: tool %q is not available", name)
-		}
 		return fmt.Sprintf("error: unknown tool %q", name)
 	}
 	out, err := t.Run(ctx, root, args)
@@ -193,15 +195,15 @@ func expandHome(path string) string {
 
 // resolveConfinedPath is resolvePath plus a workspace-escape rejection. Used by
 // tools that must stay inside the workspace (grep/glob targets, bash workdir).
-func resolveConfinedPath(root, path string) (string, error) {
-	abs, _, outside, err := resolvePath(root, path)
+func resolveConfinedPath(root, path string) (abs, rel string, err error) {
+	abs, rel, outside, err := resolvePath(root, path)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if outside {
-		return "", fmt.Errorf("path %q is outside the workspace", path)
+		return "", "", fmt.Errorf("path %q is outside the workspace", path)
 	}
-	return abs, nil
+	return abs, rel, nil
 }
 
 // ResolveTarget resolves a read/edit/write path argument against root. abs is
@@ -228,22 +230,13 @@ func EditTarget(root, argPath string) (rel string, outside bool) {
 // itself when it is a directory, otherwise its parent. Empty abs returns "".
 func ExternalDir(abs string) string {
 	abs = filepath.Clean(abs)
-	if abs == "" || abs == "." {
+	if abs == "." {
 		return ""
 	}
 	if info, err := os.Stat(abs); err == nil && info.IsDir() {
 		return abs
 	}
 	return filepath.Dir(abs)
-}
-
-// displayPath returns path relative to root when possible.
-func displayPath(root, abs string) string {
-	rel, err := filepath.Rel(root, abs)
-	if err != nil || strings.HasPrefix(rel, "..") {
-		return abs
-	}
-	return rel
 }
 
 // DisplayTarget is the path a transcript row shows for an edit/write target:

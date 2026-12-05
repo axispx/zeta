@@ -2,9 +2,6 @@ package codex
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -105,35 +102,9 @@ func headerInt(h http.Header, name string) (int64, bool) {
 // not carry it in headers. Best effort by design — an account whose plan
 // reports no quota simply has none to show.
 func FetchPlanUsage(ctx context.Context, accessToken, accountID string) (*PlanUsage, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, UsageURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(accessToken))
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("originator", originator)
-	req.Header.Set("User-Agent", userAgent)
-	if accountID != "" {
-		req.Header.Set("chatgpt-account-id", accountID)
-	}
-
-	client := &http.Client{Timeout: httpTimeout}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("codex usage: %w", err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return nil, fmt.Errorf("codex usage: %w", err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("codex usage: %s (status %d)", strings.TrimSpace(string(body)), resp.StatusCode)
-	}
-
 	var raw usageResponse
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return nil, fmt.Errorf("codex usage: parse: %w", err)
+	if err := getJSON(ctx, "codex usage", UsageURL, accessToken, accountID, nil, 1<<20, &raw); err != nil {
+		return nil, err
 	}
 	return raw.plan(), nil
 }

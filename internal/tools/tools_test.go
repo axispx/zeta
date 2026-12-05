@@ -37,7 +37,7 @@ func TestResolvePath(t *testing.T) {
 	if !outside || rel != "" {
 		t.Fatalf("escape not flagged: %q rel=%q", esc, rel)
 	}
-	if _, err := resolveConfinedPath(root, "../outside"); err == nil {
+	if _, _, err := resolveConfinedPath(root, "../outside"); err == nil {
 		t.Fatal("expected escape error from resolveConfinedPath")
 	}
 }
@@ -207,23 +207,6 @@ func TestSkillToolSummary(t *testing.T) {
 	}
 	if got := (skillTool{}).Summary(mustRaw(t, map[string]any{})); got != "skill" {
 		t.Fatal(got)
-	}
-}
-
-func TestRunModeGate(t *testing.T) {
-	ro := []Tool{readTool{}}
-	root := t.TempDir()
-	out := Run(context.Background(), ro, root, Edit, mustRaw(t, map[string]any{
-		"path": "x", "old_string": "", "new_string": "y",
-	}))
-	if !strings.Contains(out, "not available") {
-		t.Fatalf("got %s", out)
-	}
-	out = Run(context.Background(), ro, root, Bash, mustRaw(t, map[string]any{
-		"command": "echo hi",
-	}))
-	if !strings.Contains(out, "not available") {
-		t.Fatalf("bash gate: %s", out)
 	}
 }
 
@@ -717,18 +700,17 @@ func TestGrep(t *testing.T) {
 	}
 }
 
-func TestRgTarget(t *testing.T) {
+func TestResolveSearchPath(t *testing.T) {
 	root := t.TempDir()
-	got, err := rgTarget(root, root)
+	_, got, err := resolveSearchPath(root, ".")
 	if err != nil || got != "" {
 		t.Fatalf("root → %q %v", got, err)
 	}
-	sub := filepath.Join(root, "internal", "tools")
-	got, err = rgTarget(root, sub)
-	if err != nil || got != filepath.Join("internal", "tools") {
+	_, got, err = resolveSearchPath(root, "internal/tools")
+	if err != nil || got != "internal/tools" {
 		t.Fatalf("subdir → %q %v", got, err)
 	}
-	if _, err := rgTarget(root, filepath.Join(root, "..", "elsewhere")); err == nil {
+	if _, _, err := resolveSearchPath(root, "../elsewhere"); err == nil {
 		t.Fatal("expected outside error")
 	}
 }

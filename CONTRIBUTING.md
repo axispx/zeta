@@ -31,6 +31,7 @@ internal/ai/         OpenAI-compatible streaming + tools (chat.go), Codex Respon
 internal/harness/    agent harness: tool loop + permission gate, decision gate, request assembly, session state and the durable write path, approvals, usage, client construction
 internal/permission/ allow | deny for side-effect tools
 internal/policy/     persisted permission rules (~/.zeta/permissions.json)
+internal/prompt/     system prompt and per-turn environment block
 internal/classifier/ auto review of shell commands (chat model by default, Jev opt-in; approve-or-ask)
 internal/compact/    context compaction
 internal/tools/      read / edit / write / grep / glob / bash / websearch / webfetch / skill / todo / ask_user
@@ -76,7 +77,7 @@ var mySkillMD string
 Rebuild picks up embeds. Every bundled skill is:
 
 - listed in the system prompt catalog
-- loadable by the model via the `skill` tool (build and plan)
+- loadable by the model via the `skill` tool
 
 Optional `Slash: "/name"` also registers a palette entry (`command.skill`).
 Palette Enter/Tab always fills `"/name "` into the input (never runs) so the
@@ -91,8 +92,8 @@ Bundled today: `review` (`/review` — thermo-nuclear code quality review).
 ### Prompt cache
 
 Providers cache the request prefix, so the head of every request stays
-byte-identical: system prompt (`internal/prompt`), agent instructions, then
-durable history. Anything that changes between turns — slash-skill playbook,
+byte-identical: system prompt (`internal/prompt`), then durable history. Anything
+that changes between turns — slash-skill playbook,
 environment, todos checklist — is appended as a trailing developer block in
 `harness.RequestMsgs`, ordered most stable first. Put new context in that tail, not the
 head; a churn in the head re-reads the whole transcript.
@@ -160,8 +161,8 @@ screenshot is megabytes of text but a few hundred tokens, and an inflated
 estimate trips auto-compaction and misreports context fill.
 
 The auto-compact budget check prefers a real provider count over the chars/4
-estimate. Keep the pairing intact: `Model.contextTokens` is the provider's
-footprint for the last request and `Model.contextMsgs` is how many history
+estimate. Keep the pairing intact: `Session.ContextTokens` is the provider's
+footprint for the last request and `Session.ContextMsgs` is how many history
 messages it covers, so `compact.usedTokens` measures only what was appended
 since. A footprint recorded against a history that has since been rewritten
 (compaction, a model switch) describes a request the session will no

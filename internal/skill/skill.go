@@ -96,17 +96,12 @@ func Get(name string) (Skill, bool) {
 	return s, ok
 }
 
-// BySlash looks up a skill registered for an exact slash token (e.g. "/review").
-func BySlash(token string) (Skill, bool) {
-	s, ok := bySlash[strings.TrimSpace(token)]
-	return s, ok
-}
-
 // MatchSlash reports whether text begins with a registered skill slash as the
 // first whitespace-delimited token. Optional trailing args stay on the user
 // message; only the token selects the playbook.
 func MatchSlash(text string) (Skill, bool) {
-	return BySlash(firstToken(text))
+	s, ok := bySlash[firstToken(text)]
+	return s, ok
 }
 
 func firstToken(s string) string {

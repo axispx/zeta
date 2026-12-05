@@ -15,7 +15,7 @@ import (
 const testPNGDataURL = "data:image/png;base64,iVBORw0KGgo="
 
 func testAttach(name string) image.Ref {
-	return image.Ref{URL: testPNGDataURL, MIME: "image/png", Name: name}
+	return image.Ref{URL: testPNGDataURL, Name: name}
 }
 
 func TestTryAttachPath(t *testing.T) {
@@ -30,7 +30,7 @@ func TestTryAttachPath(t *testing.T) {
 	if !ok {
 		t.Fatal("expected attach")
 	}
-	if a.MIME != "image/png" || a.Name != "shot.png" || !strings.HasPrefix(a.URL, "data:image/png;base64,") {
+	if a.Name != "shot.png" || !strings.HasPrefix(a.URL, "data:image/png;base64,") {
 		t.Fatalf("attach=%+v", a)
 	}
 
@@ -123,8 +123,8 @@ func TestLoadSessionImages(t *testing.T) {
 		{
 			Role: session.RoleUser,
 			Text: "look",
-			Images: []session.ImageRef{
-				{URL: testPNGDataURL, MIME: "image/png", Name: "x.png"},
+			Images: []image.Ref{
+				{URL: testPNGDataURL, Name: "x.png"},
 			},
 		},
 	}, "")

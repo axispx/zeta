@@ -19,7 +19,6 @@ type fakeBackend struct {
 	got Request
 }
 
-func (f *fakeBackend) Name() string { return "fake" }
 func (f *fakeBackend) Classify(_ context.Context, req Request) (Result, error) {
 	f.got = req
 	return f.res, f.err
@@ -235,12 +234,16 @@ func TestNewPicksBackend(t *testing.T) {
 	if New(config.ReviewConfig{}, nil) != nil {
 		t.Error("no client: nothing to review with")
 	}
-	if r := New(config.ReviewConfig{}, client); r == nil || r.Backend.Name() != "model" {
-		t.Errorf("review is on by default with the session model, got %+v", r)
+	if r := New(config.ReviewConfig{}, client); r == nil {
+		t.Fatal("review is on by default with the session model")
+	} else if _, ok := r.Backend.(Model); !ok {
+		t.Errorf("review should default to session model, got %+v", r.Backend)
 	}
 	// A Jev key alone does not move commands off the active model.
-	if r := New(config.ReviewConfig{JevAPIKey: "cfg-key"}, client); r == nil || r.Backend.Name() != "model" {
-		t.Errorf("a key without choosing Jev should stay on the model, got %+v", r)
+	if r := New(config.ReviewConfig{JevAPIKey: "cfg-key"}, client); r == nil {
+		t.Fatal("review should stay on with Jev key set")
+	} else if _, ok := r.Backend.(Model); !ok {
+		t.Errorf("a key without choosing Jev should stay on the model, got %+v", r.Backend)
 	}
 	// The environment is never consulted for a key.
 	t.Setenv("TYPESAFE_API_KEY", "env-key")

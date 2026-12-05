@@ -16,9 +16,9 @@ func TestReviewSkillBundled(t *testing.T) {
 	if !strings.Contains(s.Content, "Thermo-Nuclear") {
 		t.Fatalf("body missing title: %q", s.Content[:min(80, len(s.Content))])
 	}
-	got, ok := BySlash("/review")
+	got, ok := MatchSlash("/review")
 	if !ok || got.Name != "review" {
-		t.Fatalf("BySlash: %+v %v", got, ok)
+		t.Fatalf("MatchSlash: %+v %v", got, ok)
 	}
 	cat := Catalog()
 	if !strings.Contains(cat, "<name>review</name>") {

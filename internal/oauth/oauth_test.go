@@ -27,9 +27,6 @@ func TestKindFor(t *testing.T) {
 			t.Fatalf("Supports(%q) = %v", id, got)
 		}
 	}
-	if Browser("xai") || !Browser("openai") {
-		t.Fatal("Browser must be true for openai only")
-	}
 }
 
 func TestRotatesRefreshToken(t *testing.T) {
@@ -81,7 +78,6 @@ func TestRefresh(t *testing.T) {
 			AccessToken:  "access",
 			RefreshToken: "refresh2",
 			ExpiresIn:    3600,
-			TokenType:    "bearer",
 		})
 	}))
 	t.Cleanup(srv.Close)
@@ -103,7 +99,7 @@ func TestRefresh(t *testing.T) {
 	}
 	if vals.Get("grant_type") != "refresh_token" ||
 		vals.Get("refresh_token") != "refresh1" ||
-		vals.Get("client_id") != XaiClientID {
+		vals.Get("client_id") != xaiClientID {
 		t.Fatalf("body=%q parsed=%v", gotBody, vals)
 	}
 

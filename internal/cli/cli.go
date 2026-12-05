@@ -2,7 +2,6 @@
 package cli
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -58,10 +57,6 @@ func Parse(args []string) (Options, error) {
 	fs.BoolVar(&opts.Version, "v", false, "")
 
 	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			opts.Help = true
-			return opts, nil
-		}
 		return Options{}, err
 	}
 	if fs.NArg() > 0 {

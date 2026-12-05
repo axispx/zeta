@@ -10,7 +10,7 @@ import (
 )
 
 func TestDialogFitWidth(t *testing.T) {
-	d := NewDialog(styles.Chrome{})
+	d := NewDialog()
 	panelW, contentW := d.FitWidth(80)
 	if panelW != dialogDefaultMaxW {
 		t.Fatalf("panelW = %d, want %d", panelW, dialogDefaultMaxW)
@@ -24,12 +24,10 @@ func TestDialogFitWidth(t *testing.T) {
 	}
 }
 
-func TestDialogPlaceFillsScrim(t *testing.T) {
+func TestDialogPlace(t *testing.T) {
 	d := Dialog{
 		MaxWidth: 40,
 		MinWidth: 20,
-		PanelBG:  lipgloss.Color("0"),
-		ScrimBG:  lipgloss.Color("0"),
 		BorderFG: styles.Dim,
 	}
 	panel := d.Panel("hello", 24)
@@ -46,18 +44,11 @@ func TestDialogPlaceFillsScrim(t *testing.T) {
 }
 
 func TestDialogFooterHint(t *testing.T) {
-	d := NewDialog(styles.Chrome{})
+	d := NewDialog()
 	ink := styles.PlainOverlayInk()
-	foot := d.RenderFooter(DialogFooter{
-		HintLabel: "Remove",
-		HintKey:   "ctrl+x",
-	}, ink)
-	plain := stripANSI(foot)
-	if !strings.Contains(plain, "Remove") || !strings.Contains(plain, "ctrl+x") {
-		t.Fatalf("missing hint: %q", plain)
-	}
-	panel := d.PanelWithFooter("body", DialogFooter{HintLabel: "Remove", HintKey: "ctrl+x"}, 40, ink)
-	if !strings.Contains(stripANSI(panel), "body") {
-		t.Fatalf("missing body: %q", stripANSI(panel))
+	panel := d.PanelWithFooter("body", ink.HintKbd("Remove", "ctrl+x"), 40)
+	plain := stripANSI(panel)
+	if !strings.Contains(plain, "body") || !strings.Contains(plain, "Remove") || !strings.Contains(plain, "ctrl+x") {
+		t.Fatalf("missing content: %q", plain)
 	}
 }

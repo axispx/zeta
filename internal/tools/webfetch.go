@@ -87,9 +87,6 @@ func (webfetchTool) Run(ctx context.Context, _ string, raw json.RawMessage) (str
 	if rawURL == "" {
 		return "", fmt.Errorf("url is required")
 	}
-	if !strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://") {
-		return "", fmt.Errorf("url must start with http:// or https://")
-	}
 
 	u, err := parseFetchURL(rawURL)
 	if err != nil {

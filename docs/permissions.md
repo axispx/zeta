@@ -14,7 +14,7 @@ Each prompt names the question, then the thing being asked about — the shell c
    $ cd src && go test ./...
 
  → 1. Yes, proceed
-   2. Yes, and don't ask again for commands that start with `cd src`
+   2. Yes, and don't ask again for commands that start with `go test ./...`
    3. Yes, and don't ask again for this command in this session
    4. No, and tell zeta what to do differently (esc)
 

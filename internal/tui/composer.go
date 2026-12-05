@@ -1,8 +1,6 @@
 package tui
 
 import (
-	"image/color"
-
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/lipgloss/v2"
 
@@ -22,17 +20,12 @@ type composer struct {
 	nextImageN    int               // last allocated token number (never renumbered)
 }
 
-// applyTextareaStyles sets textarea chrome; bg nil skips panel fill (pre-BackgroundColorMsg).
-func applyTextareaStyles(ta *textarea.Model, bg color.Color) {
+// applyTextareaStyles sets textarea chrome.
+func applyTextareaStyles(ta *textarea.Model) {
 	ts := textarea.DefaultStyles(true)
 	base := lipgloss.NewStyle()
 	prompt := styles.Prompt
 	ph := styles.Placeholder
-	if bg != nil {
-		base = base.Background(bg)
-		prompt = prompt.Background(bg)
-		ph = ph.Background(bg)
-	}
 	// Dim like the input rules until there is text; then the active color.
 	focusedPrompt := prompt
 	if ta.Value() == "" {
@@ -54,5 +47,5 @@ func applyTextareaStyles(ta *textarea.Model, bg color.Color) {
 }
 
 func (m *Model) syncTextareaStyles() {
-	applyTextareaStyles(&m.composer.textarea, nil)
+	applyTextareaStyles(&m.composer.textarea)
 }

@@ -56,7 +56,7 @@ func codexLoginServer(t *testing.T, accessToken, idToken string) *httptest.Serve
 func TestCodexAuthorizeURL(t *testing.T) {
 	t.Parallel()
 	got := codexAuthorizeURL("http://localhost:1455/auth/callback", "challenge", "state")
-	if !strings.HasPrefix(got, CodexAuthorizeURL+"?") {
+	if !strings.HasPrefix(got, codexAuthEndpoint+"?") {
 		t.Fatalf("authorize URL = %q", got)
 	}
 	u, err := url.Parse(got)
@@ -66,9 +66,9 @@ func TestCodexAuthorizeURL(t *testing.T) {
 	q := u.Query()
 	want := map[string]string{
 		"response_type":              "code",
-		"client_id":                  CodexClientID,
+		"client_id":                  codexClientID,
 		"redirect_uri":               "http://localhost:1455/auth/callback",
-		"scope":                      CodexScope,
+		"scope":                      codexScope,
 		"code_challenge":             "challenge",
 		"code_challenge_method":      "S256",
 		"state":                      "state",
@@ -94,9 +94,9 @@ func TestCodexBrowserLogin(t *testing.T) {
 	})
 	accessToken := testJWT(t, map[string]any{"exp": time.Now().Add(time.Hour).Unix()})
 	srv := codexLoginServer(t, accessToken, idToken)
-	prevURL, prevPort := CodexTokenURL, CodexRedirectPort
-	CodexTokenURL, CodexRedirectPort = srv.URL, 0
-	t.Cleanup(func() { CodexTokenURL, CodexRedirectPort = prevURL, prevPort })
+	prevURL, prevPort := CodexTokenURL, codexRedirectPort
+	CodexTokenURL, codexRedirectPort = srv.URL, 0
+	t.Cleanup(func() { CodexTokenURL, codexRedirectPort = prevURL, prevPort })
 
 	flow, err := codexBeginBrowser()
 	if err != nil {
@@ -155,9 +155,9 @@ func TestCodexBrowserLogin(t *testing.T) {
 }
 
 func TestCodexCallbackRejectsBadState(t *testing.T) {
-	prev := CodexRedirectPort
-	CodexRedirectPort = 0
-	t.Cleanup(func() { CodexRedirectPort = prev })
+	prev := codexRedirectPort
+	codexRedirectPort = 0
+	t.Cleanup(func() { codexRedirectPort = prev })
 
 	flow, err := codexBeginBrowser()
 	if err != nil {
@@ -179,9 +179,9 @@ func TestCodexCallbackRejectsBadState(t *testing.T) {
 }
 
 func TestCodexWaitCancelledByClose(t *testing.T) {
-	prev := CodexRedirectPort
-	CodexRedirectPort = 0
-	t.Cleanup(func() { CodexRedirectPort = prev })
+	prev := codexRedirectPort
+	codexRedirectPort = 0
+	t.Cleanup(func() { codexRedirectPort = prev })
 
 	flow, err := codexBeginBrowser()
 	if err != nil {
@@ -229,7 +229,7 @@ func TestCodexRefresh(t *testing.T) {
 		t.Fatalf("unexpected account id %q", tok.AccountID)
 	}
 	if gotForm.Get("grant_type") != "refresh_token" || gotForm.Get("refresh_token") != "refresh1" ||
-		gotForm.Get("client_id") != CodexClientID {
+		gotForm.Get("client_id") != codexClientID {
 		t.Fatalf("form = %v", gotForm)
 	}
 	if gotForm.Get("scope") != "" {

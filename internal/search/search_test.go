@@ -60,47 +60,6 @@ func TestFilterNCaps(t *testing.T) {
 	}
 }
 
-func TestPrefix(t *testing.T) {
-	type cmd struct{ name string }
-	items := []cmd{
-		{name: "clear"},
-		{name: "compact"},
-		{name: "config"},
-		{name: "resume"},
-		{name: "review"},
-	}
-	key := func(c cmd) string { return c.name }
-
-	all := Prefix("", items, 0, key)
-	if len(all) != 5 {
-		t.Fatalf("empty = %v", all)
-	}
-	// Prefix preserves definition order.
-	c := Prefix("c", items, 0, key)
-	if len(c) != 3 || c[0].name != "clear" || c[1].name != "compact" || c[2].name != "config" {
-		t.Fatalf("c = %#v", c)
-	}
-	cl := Prefix("cl", items, 0, key)
-	if len(cl) != 1 || cl[0].name != "clear" {
-		t.Fatalf("cl = %#v", cl)
-	}
-	// Case-insensitive.
-	if got := Prefix("RE", items, 0, key); len(got) != 2 || got[0].name != "resume" {
-		t.Fatalf("RE = %#v", got)
-	}
-	// Cap.
-	if got := Prefix("c", items, 2, key); len(got) != 2 || got[0].name != "clear" {
-		t.Fatalf("cap = %#v", got)
-	}
-	// No fuzzy: "rs" does not hit resume.
-	if got := Prefix("rs", items, 0, key); len(got) != 0 {
-		t.Fatalf("rs = %#v", got)
-	}
-	if got := Prefix("zzz", items, 0, key); len(got) != 0 {
-		t.Fatalf("zzz = %#v", got)
-	}
-}
-
 func TestFilterPathsViaFilterN(t *testing.T) {
 	// @ picker pattern: basename-first haystack + top-K fuzzy.
 	paths := []string{

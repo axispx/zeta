@@ -2,12 +2,24 @@ package tui
 
 import (
 	"fmt"
-	"github.com/axispx/zeta/internal/tools"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/axispx/zeta/internal/styles"
+	"github.com/axispx/zeta/internal/tools"
 )
+
+// buildTranscriptFull renders everything with no cache (tests only).
+func (t *transcript) buildTranscriptFull(chrome styles.Chrome, turn *turnSession) string {
+	var b strings.Builder
+	b.WriteString(t.renderMessages(0, len(t.messages), chrome, turn))
+	if turn != nil && turn.thinking != "" {
+		writeThinkingTail(&b, turn.thinking, t.textW())
+	}
+	return b.String()
+}
 
 func TestLiveFromIdleAndStreaming(t *testing.T) {
 	m := testModel()

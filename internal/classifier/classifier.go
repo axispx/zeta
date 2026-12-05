@@ -131,8 +131,6 @@ type Result struct {
 	// Reason is the backend's one-sentence account of the worst thing the
 	// command does, when it gives one (Jev does not).
 	Reason string
-	// Source names the backend that answered, for the transcript.
-	Source string
 }
 
 // Within is the combined probability of the given labels.
@@ -146,7 +144,6 @@ func (r Result) Within(allow []Label) float64 {
 
 // Backend classifies one request.
 type Backend interface {
-	Name() string
 	Classify(ctx context.Context, req Request) (Result, error)
 }
 
@@ -164,10 +161,8 @@ var DefaultAllow = []Label{ReadOnly, LocalReversible, NetworkFetch}
 
 // Reviewer approves commands a Backend is confident are safe.
 type Reviewer struct {
-	Backend        Backend
-	Allow          []Label
-	MinProbability float64
-	Timeout        time.Duration
+	Backend Backend
+	Allow   []Label
 }
 
 // Verdict is the outcome of one review. Approved is the only thing that lets a
@@ -184,19 +179,12 @@ type Verdict struct {
 
 // Review classifies req. It never approves on an error.
 func (r *Reviewer) Review(ctx context.Context, req Request) Verdict {
-	timeout := r.Timeout
-	if timeout <= 0 {
-		timeout = DefaultTimeout
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, DefaultTimeout)
 	defer cancel()
 
 	res, err := r.Backend.Classify(ctx, req)
 	if err != nil {
 		return Verdict{Err: err}
-	}
-	if res.Source == "" {
-		res.Source = r.Backend.Name()
 	}
 	if r.approves(res) {
 		return Verdict{Approved: true, Result: res}
@@ -228,11 +216,7 @@ func (r *Reviewer) approves(res Result) bool {
 	if len(allow) == 0 {
 		allow = DefaultAllow
 	}
-	minP := r.MinProbability
-	if minP <= 0 {
-		minP = DefaultMinProbability
-	}
-	return res.Within(allow) >= minP
+	return res.Within(allow) >= DefaultMinProbability
 }
 
 // Summary is a one-line account of a verdict in plain words, shown with the

@@ -9,35 +9,34 @@ import (
 	"github.com/axispx/zeta/internal/styles"
 )
 
-func (d *configDialog) renderPanel(chrome styles.Chrome, termW int, dlg Dialog) string {
+func (d *configDialog) renderPanel(termW int, dlg Dialog) string {
 	if !d.active {
 		return ""
 	}
-	ink := chrome.OverlayInk()
+	ink := styles.PlainOverlayInk()
 	panelW, contentW := dlg.FitWidth(termW)
 
-	var body string
-	var footer DialogFooter
+	var body, footer string
 	switch d.view {
 	case configFormView:
-		body, footer = d.formBody(contentW, chrome, ink)
+		body, footer = d.formBody(contentW, ink)
 	case configModels:
-		body, footer = d.modelsBody(contentW, chrome, ink)
+		body, footer = d.modelsBody(contentW, ink)
 	case configAuth:
-		body, footer = d.authBody(contentW, chrome, ink)
+		body, footer = d.authBody(contentW, ink)
 	case configReview:
 		body, footer = d.reviewBody(contentW, ink)
 	default:
 		if d.tab == tabSettings {
 			body, footer = d.settingsBody(contentW, ink)
 		} else {
-			body, footer = d.presetsBody(contentW, chrome, ink)
+			body, footer = d.presetsBody(contentW, ink)
 		}
 	}
 	if d.status != "" {
 		body += "\n" + styles.SystemMsg.Render(d.status)
 	}
-	return dlg.PanelWithFooter(body, footer, panelW, ink)
+	return dlg.PanelWithFooter(body, footer, panelW)
 }
 
 func configEscTitle(title string, innerW int, ink styles.OverlayInk) string {
@@ -45,9 +44,9 @@ func configEscTitle(title string, innerW int, ink styles.OverlayInk) string {
 }
 
 // tabsFooter is the presets view's footer: the row hints, then the tab switch.
-func tabsFooter(hints []string, ink styles.OverlayInk) DialogFooter {
+func tabsFooter(hints []string, ink styles.OverlayInk) string {
 	hints = append(hints, ink.HintKbd("Switch tabs", "shift+tab"))
-	return DialogFooter{Hint: strings.Join(hints, ink.Gap.Render("  "))}
+	return strings.Join(hints, ink.Gap.Render("  "))
 }
 
 // tabsTitle is the presets view's title row: the tab strip with the active tab
@@ -70,7 +69,7 @@ func (d *configDialog) tabsTitle(innerW int, ink styles.OverlayInk) string {
 	return left + ink.Gap.Render(strings.Repeat(" ", pad)) + hint
 }
 
-func (d *configDialog) settingsBody(innerW int, ink styles.OverlayInk) (body string, footer DialogFooter) {
+func (d *configDialog) settingsBody(innerW int, ink styles.OverlayInk) (body, footer string) {
 	rows := settingRows()
 	var hints []string
 	if d.selected < len(rows) && rows[d.selected].key != nil {
@@ -90,7 +89,16 @@ func (d *configDialog) settingsBody(innerW int, ink styles.OverlayInk) (body str
 	return b.String(), footer
 }
 
-func (d *configDialog) presetsBody(innerW int, chrome styles.Chrome, ink styles.OverlayInk) (body string, footer DialogFooter) {
+func (d *configDialog) presetsBody(innerW int, ink styles.OverlayInk) (body, footer string) {
+	title := d.tabsTitle(innerW, ink)
+	if d.loading {
+		var b strings.Builder
+		b.WriteString(title)
+		b.WriteString("\n\n")
+		b.WriteString(ink.Hint.Render("loading from models.dev…"))
+		return b.String(), tabsFooter(nil, ink)
+	}
+
 	items := d.connectRows()
 	n := len(items)
 	var hints []string
@@ -104,20 +112,11 @@ func (d *configDialog) presetsBody(innerW int, chrome styles.Chrome, ink styles.
 		}
 	}
 	footer = tabsFooter(hints, ink)
-	title := d.tabsTitle(innerW, ink)
-
-	if d.loading {
-		var b strings.Builder
-		b.WriteString(title)
-		b.WriteString("\n\n")
-		b.WriteString(ink.Hint.Render("loading from models.dev…"))
-		return b.String(), tabsFooter(nil, ink)
-	}
 
 	var b strings.Builder
 	b.WriteString(title)
 	b.WriteString("\n\n")
-	b.WriteString(renderConfigSearch(d.presetQuery, "Search providers…", innerW, chrome.Input))
+	b.WriteString(renderConfigSearch(d.presetQuery, "Search providers…", innerW))
 
 	if n == 0 {
 		b.WriteString("\n\n")
@@ -141,9 +140,6 @@ func (d *configDialog) presetsBody(innerW int, chrome styles.Chrome, ink styles.
 			}
 			b.WriteByte('\n')
 			section := lipgloss.NewStyle().Foreground(styles.Blue)
-			if chrome.Input != nil {
-				section = section.Background(chrome.Input)
-			}
 			b.WriteString(section.Render(strings.Repeat(" ", inputPromptWidth) + label))
 		}
 		b.WriteByte('\n')
@@ -160,24 +156,25 @@ func (d *configDialog) presetsBody(innerW int, chrome styles.Chrome, ink styles.
 	return b.String(), footer
 }
 
-func (d *configDialog) modelsBody(innerW int, chrome styles.Chrome, ink styles.OverlayInk) (body string, footer DialogFooter) {
+func (d *configDialog) modelsBody(innerW int, ink styles.OverlayInk) (body, footer string) {
 	caps := d.caps(d.focusID)
+	rows := d.modelRows()
+	n := len(rows)
 	var hints []string
 	credLabel := "Update API Key"
-	if d.caps(d.focusID).authChooser() {
+	if caps.authChooser() {
 		credLabel = "Credentials"
 	}
 	hints = append(hints, ink.HintKbd(credLabel, "ctrl+k"))
 	if caps.canToggleAll() {
 		hints = append(hints, ink.HintKbd("Toggle All", "ctrl+a"))
 	} else if caps.canEditModels() {
-		rows := d.modelRows()
-		if n := len(rows); n > 0 && d.selected < n && rows[d.selected].kind == modelRowToggle {
+		if n > 0 && d.selected < n && rows[d.selected].kind == modelRowToggle {
 			hints = append(hints, ink.HintKbd("Remove", "ctrl+x"))
 			hints = append(hints, ink.HintKbd("Edit", "ctrl+e"))
 		}
 	}
-	footer = DialogFooter{Hint: strings.Join(hints, ink.Gap.Render("  "))}
+	footer = strings.Join(hints, ink.Gap.Render("  "))
 	titleName := d.focusID
 	if p, ok := d.draft.Provider(d.focusID); ok {
 		titleName = p.DisplayName(d.focusID)
@@ -190,10 +187,8 @@ func (d *configDialog) modelsBody(innerW int, chrome styles.Chrome, ink styles.O
 	b.WriteByte('\n')
 	b.WriteString(ink.Hint.Render("Enter to toggle"))
 	b.WriteString("\n\n")
-	b.WriteString(renderConfigSearch(d.modelQuery, "Search models…", innerW, chrome.Input))
+	b.WriteString(renderConfigSearch(d.modelQuery, "Search models…", innerW))
 
-	rows := d.modelRows()
-	n := len(rows)
 	listH := configDialogListRows
 	if n < listH {
 		listH = n
@@ -234,7 +229,7 @@ func (d *configDialog) modelsBody(innerW int, chrome styles.Chrome, ink styles.O
 }
 
 // reviewBody is the auto review chooser: where commands go, or off.
-func (d *configDialog) reviewBody(innerW int, ink styles.OverlayInk) (body string, footer DialogFooter) {
+func (d *configDialog) reviewBody(innerW int, ink styles.OverlayInk) (body, footer string) {
 	var b strings.Builder
 	b.WriteString(configEscTitle("Auto review", innerW, ink))
 	b.WriteByte('\n')
@@ -247,10 +242,10 @@ func (d *configDialog) reviewBody(innerW int, ink styles.OverlayInk) (body strin
 		}
 		b.WriteString(formatAccentRow(row.name, row.hint, innerW, i == d.selected, false, ink))
 	}
-	return b.String(), DialogFooter{}
+	return b.String(), ""
 }
 
-func (d *configDialog) authBody(innerW int, _ styles.Chrome, ink styles.OverlayInk) (body string, footer DialogFooter) {
+func (d *configDialog) authBody(innerW int, ink styles.OverlayInk) (body, footer string) {
 	title := d.authTitle
 	if title == "" {
 		title = "Credentials"
@@ -261,7 +256,7 @@ func (d *configDialog) authBody(innerW int, _ styles.Chrome, ink styles.OverlayI
 	if d.oauth != nil {
 		// A device flow shows the code the user has to type; a browser flow
 		// just waits for the callback, so the code block stays hidden.
-		footer = DialogFooter{Hint: ink.HintKbd("Cancel", "esc")}
+		footer = ink.HintKbd("Cancel", "esc")
 		if d.oauth.userCode != "" {
 			b.WriteString(ink.Hint.Render("Waiting for device authorization…"))
 		} else {
@@ -295,12 +290,12 @@ func (d *configDialog) authBody(innerW int, _ styles.Chrome, ink styles.OverlayI
 	return b.String(), footer
 }
 
-func (d *configDialog) formBody(innerW int, chrome styles.Chrome, ink styles.OverlayInk) (body string, footer DialogFooter) {
+func (d *configDialog) formBody(innerW int, ink styles.OverlayInk) (body, footer string) {
 	if len(d.form.fields) > 1 {
-		footer = DialogFooter{Hint: strings.Join([]string{
+		footer = strings.Join([]string{
 			ink.HintKbd("Next", "tab"),
 			ink.HintKbd("Save", "enter"),
-		}, ink.Gap.Render("  "))}
+		}, ink.Gap.Render("  "))
 	}
 
 	title := d.form.title
@@ -331,7 +326,7 @@ func (d *configDialog) formBody(innerW int, chrome styles.Chrome, ink styles.Ove
 		if focused {
 			labelStyle = ink.Selected
 		}
-		val := formFieldView(field, inputW, chrome.Input, focused)
+		val := formFieldView(field, inputW, focused)
 		b.WriteString(labelStyle.Width(labelW).Render(label))
 		b.WriteString(ink.Gap.Render("  "))
 		b.WriteString(val)

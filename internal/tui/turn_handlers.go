@@ -147,7 +147,7 @@ func (m *Model) handleTurnSteer(msg turnSteerMsg) tea.Cmd {
 		return nil
 	}
 	m.commitUserPrompt(msg.message.Text, msg.message.Images)
-	m.afterQueueChange()
+	m.relayoutIfReady()
 	m.refreshTranscript()
 	return waitTurn(m.turn.current)
 }
@@ -198,7 +198,7 @@ func (m *Model) openPermission(label string, msg turnToolStartMsg, review string
 	p.review = review
 	p.setArgs(m.session.Rules.Policy(), msg.args, m.session.WS.Abs)
 	m.panel.setPerm(p)
-	m.afterPanelChange()
+	m.relayoutIfReady()
 }
 
 // reviewDoneMsg carries the reviewer's verdict for the tool start that asked.
@@ -321,7 +321,7 @@ func (m *Model) submitAfter(lead []queuedPrompt, text string, imgs []image.Ref) 
 	}
 	// Fresh before auto-compact estimate and the turn that follows.
 	m.session.RefreshWorkspace()
-	if m.session.ShouldAutoCompact(m.session.Client, m.session.Cfg) {
+	if m.session.ShouldAutoCompact() {
 		return m.runCompact(compactAuto, titlePrompt)
 	}
 	return m.beginTurn(titlePrompt)
@@ -340,7 +340,7 @@ func (m *Model) beginTurn(titlePrompt string) tea.Cmd {
 		m.finishTurn()
 	}
 	var cmds []tea.Cmd
-	cmds = append(cmds, m.turn.start(m.session.Client, &m.session), m.spinner.Tick)
+	cmds = append(cmds, m.turn.start(&m.session), m.spinner.Tick)
 	// Busy gap grows (GapBeforeInput → busyStatusRows); shrink transcript now.
 	m.layoutPreservingBottom()
 	if titleCmd := m.ensureTitle(titlePrompt); titleCmd != nil {

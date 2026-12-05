@@ -266,12 +266,12 @@ func TestShouldAutoCompact(t *testing.T) {
 		}
 	}
 	setWindow(200_000)
-	if m.session.ShouldAutoCompact(m.session.Client, m.session.Cfg) {
+	if m.session.ShouldAutoCompact() {
 		t.Fatal("empty history")
 	}
 	// Small history under budget.
 	m.session.History = []ai.Message{{Role: ai.RoleUser, Text: "hi"}}
-	if m.session.ShouldAutoCompact(m.session.Client, m.session.Cfg) {
+	if m.session.ShouldAutoCompact() {
 		t.Fatal("small history should not auto-compact")
 	}
 	// Oversized multi-turn history on a tight window (freeable head).
@@ -281,12 +281,12 @@ func TestShouldAutoCompact(t *testing.T) {
 		{Role: ai.RoleAssistant, Text: "ok"},
 		{Role: ai.RoleUser, Text: "recent"},
 	}
-	if !m.session.ShouldAutoCompact(m.session.Client, m.session.Cfg) {
+	if !m.session.ShouldAutoCompact() {
 		t.Fatal("large multi-turn history should auto-compact")
 	}
 	// Single oversized turn: over budget but nothing freeable.
 	m.session.History = []ai.Message{{Role: ai.RoleUser, Text: strings.Repeat("word ", 50_000)}}
-	if m.session.ShouldAutoCompact(m.session.Client, m.session.Cfg) {
+	if m.session.ShouldAutoCompact() {
 		t.Fatal("single oversized turn should not auto-compact")
 	}
 	// No window → never.
@@ -295,7 +295,7 @@ func TestShouldAutoCompact(t *testing.T) {
 		{Role: ai.RoleUser, Text: strings.Repeat("word ", 50_000)},
 		{Role: ai.RoleUser, Text: "recent"},
 	}
-	if m.session.ShouldAutoCompact(m.session.Client, m.session.Cfg) {
+	if m.session.ShouldAutoCompact() {
 		t.Fatal("zero window should not auto-compact")
 	}
 }

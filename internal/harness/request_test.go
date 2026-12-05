@@ -28,7 +28,7 @@ func rolesOf(msgs []ai.Message) []string {
 	return out
 }
 
-// The provider caches the request prefix: system + mode + durable history must
+// The provider caches the request prefix: system + durable history must
 // be byte-identical across turns, and growing history must extend that prefix
 // rather than rewrite it. Only the trailing developer blocks may change.
 func TestRequestMsgsKeepsCachedPrefix(t *testing.T) {
@@ -41,16 +41,16 @@ func TestRequestMsgsKeepsCachedPrefix(t *testing.T) {
 	first := textOf(RequestMsgs(ws, hist[:1], nil))
 	later := textOf(RequestMsgs(ws, hist, nil))
 
-	head := len(hist) + 2 // system + mode + history
-	if got, want := later[2:head], textOf(hist); !slices.Equal(got, want) {
+	head := len(hist) + 1 // system + history
+	if got, want := later[1:head], textOf(hist); !slices.Equal(got, want) {
 		t.Fatalf("history not in place: got %q want %q", got, want)
 	}
-	// The prefix shared by both turns: system prompt and mode block.
-	if !slices.Equal(first[:2], later[:2]) {
-		t.Fatalf("prefix changed between turns:\nfirst=%q\nlater=%q", first[:2], later[:2])
+	// The prefix shared by both turns: system prompt.
+	if first[0] != later[0] {
+		t.Fatalf("prefix changed between turns:\nfirst=%q\nlater=%q", first[0], later[0])
 	}
-	if first[2] != later[2] {
-		t.Fatalf("history prefix rewritten: %q vs %q", first[2], later[2])
+	if first[1] != later[1] {
+		t.Fatalf("history prefix rewritten: %q vs %q", first[1], later[1])
 	}
 	// Environment trails the transcript so a branch/cwd refresh cannot
 	// invalidate the cached prefix.
@@ -98,10 +98,10 @@ func TestRequestMsgsTodosBlock(t *testing.T) {
 	msgs = RequestMsgs(workspace.Context{}, hist, store)
 	var saw, sawEnv bool
 	// should trail history so the stable prefix stays cacheable
-	envIdx, modeIdx, todoIdx, userIdx := -1, -1, -1, -1
+	sysIdx, envIdx, todoIdx, userIdx := -1, -1, -1, -1
 	for i, m := range msgs {
-		if m.Role == ai.RoleDeveloper && strings.Contains(m.Text, "# Mode: Build") {
-			modeIdx = i
+		if m.Role == ai.RoleSystem {
+			sysIdx = i
 		}
 		if m.Role == ai.RoleDeveloper && strings.Contains(m.Text, "# Environment") {
 			envIdx = i
@@ -118,12 +118,12 @@ func TestRequestMsgsTodosBlock(t *testing.T) {
 			userIdx = i
 		}
 	}
-	// mode + history keep their order; environment and todos trail the request
+	// system + history keep their order; environment and todos trail the request
 	// so the system/history prefix stays byte-stable for provider prompt
 	// caching, with the most volatile block last.
-	if !saw || !sawEnv || modeIdx != 1 || userIdx != modeIdx+1 || envIdx != userIdx+1 || todoIdx != len(msgs)-1 {
-		t.Fatalf("order mode=%d env=%d todo=%d user=%d saw=%v/%v roles=%v",
-			modeIdx, envIdx, todoIdx, userIdx, saw, sawEnv, rolesOf(msgs))
+	if !saw || !sawEnv || sysIdx != 0 || userIdx != sysIdx+1 || envIdx != userIdx+1 || todoIdx != len(msgs)-1 {
+		t.Fatalf("order sys=%d env=%d todo=%d user=%d saw=%v/%v roles=%v",
+			sysIdx, envIdx, todoIdx, userIdx, saw, sawEnv, rolesOf(msgs))
 	}
 }
 
@@ -133,7 +133,7 @@ func TestRequestMsgsExpandsSlashSkill(t *testing.T) {
 	if len(msgs) < 3 {
 		t.Fatalf("len=%d", len(msgs))
 	}
-	// system, mode developer, user /review, skill developer
+	// system, user /review, skill developer, environment developer
 	var sawUser, sawSkill bool
 	for _, m := range msgs {
 		if m.Role == ai.RoleUser && m.Text == "/review" {

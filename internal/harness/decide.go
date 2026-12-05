@@ -5,8 +5,8 @@
 //
 // It owns every decision the harness must make while a turn runs — whether a
 // tool call needs approval, which kind, and how interactive tools reach the
-// user — and assembles each model request (tool set, system prompt, mode
-// instructions, trailing context) without importing any UI framework. The TUI
+// user — and assembles each model request (tool set, system prompt, trailing
+// context) without importing any UI framework. The TUI
 // (and future web/desktop shells) renders the harness's decisions and reports
 // the outcomes back.
 //

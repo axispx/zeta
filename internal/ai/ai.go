@@ -78,7 +78,6 @@ const (
 	EventDone
 	EventErr
 	// EventReasoning is streamed reasoning / thinking tokens (not answer content).
-	// Appended after existing types so their iota values stay stable.
 	EventReasoning
 )
 

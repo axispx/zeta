@@ -186,7 +186,7 @@ func TestEnsureTrustedEmitsOSC7501(t *testing.T) {
 	if !strings.HasPrefix(reports[0].Msg, "Trust folder ") {
 		t.Fatalf("first report msg = %q", reports[0].Msg)
 	}
-	if reports[1] != term.ClearStatus("") {
+	if reports[1] != term.ClearStatus() {
 		t.Fatalf("second report = %+v, want clear", reports[1])
 	}
 }

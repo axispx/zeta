@@ -17,13 +17,9 @@ const JevURL = "https://api.typesafe.ai/v1/systemone"
 // probability for every label, so the Reviewer can demand real confidence
 // instead of trusting a self-reported one.
 type Jev struct {
-	Key  string
-	URL  string // JevURL when empty
-	HTTP *http.Client
+	Key string
+	URL string // JevURL when empty
 }
-
-// Name identifies the backend in config and in the prompt's review reason.
-func (Jev) Name() string { return "jev" }
 
 // jevQuestionID names the one question each request asks.
 const jevQuestionID = "risk"
@@ -46,7 +42,6 @@ type jevQuestion struct {
 type jevResponse struct {
 	Answers map[string]struct {
 		Choice        string             `json:"choice"`
-		Confidence    float64            `json:"confidence"`
 		Probabilities map[string]float64 `json:"probabilities"`
 	} `json:"answers"`
 }
@@ -77,11 +72,7 @@ func (j Jev) Classify(ctx context.Context, req Request) (Result, error) {
 	}
 	hr.Header.Set("Content-Type", "application/json")
 	hr.Header.Set("Authorization", "Bearer "+j.Key)
-	client := j.HTTP
-	if client == nil {
-		client = http.DefaultClient
-	}
-	resp, err := client.Do(hr)
+	resp, err := http.DefaultClient.Do(hr)
 	if err != nil {
 		return Result{}, err
 	}

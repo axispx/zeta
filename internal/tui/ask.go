@@ -134,7 +134,7 @@ func (m *Model) abandonAsk() {
 	}
 	m.sendReply(harness.DenyTool())
 	m.panel.clear()
-	m.afterPanelChange()
+	m.relayoutIfReady()
 }
 
 func (m *Model) submitAsk() {
@@ -145,19 +145,19 @@ func (m *Model) submitAsk() {
 	// If Other is selected with empty text on the current question, focus typing.
 	if p.isOther(p.qi) && strings.TrimSpace(p.other[p.qi]) == "" {
 		p.typing = true
-		m.afterPanelChange()
+		m.relayoutIfReady()
 		return
 	}
 	// Multi-question: advance until last.
 	if p.qi < len(p.questions)-1 {
 		p.qi++
 		p.typing = p.isOther(p.qi)
-		m.afterPanelChange()
+		m.relayoutIfReady()
 		return
 	}
 	m.sendReply(harness.InjectResult(tools.FormatAskUserResponse(p.buildResponse())))
 	m.panel.clear()
-	m.afterPanelChange()
+	m.relayoutIfReady()
 }
 
 // handleAskKey consumes keys while the ask panel is open.
@@ -223,10 +223,6 @@ func (m *Model) handleAskKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 		return nil, true
 	case "enter":
-		if p.isOther(p.qi) && strings.TrimSpace(p.other[p.qi]) == "" && !p.typing {
-			p.typing = true
-			return nil, true
-		}
 		m.submitAsk()
 		return nil, true
 	default:
@@ -290,8 +286,6 @@ func (m *Model) handleAskType(msg tea.KeyPressMsg) bool {
 	switch msg.String() {
 	case "enter":
 		m.submitAsk()
-	case "esc":
-		return false
 	case "backspace", "ctrl+h":
 		if cur != "" {
 			r := []rune(cur)
@@ -369,7 +363,7 @@ func (m *Model) handleAskMotion(msg tea.MouseMotionMsg) bool {
 
 func (m *Model) askTitleH() int {
 	_, contentW := overlayWidths(m.term.width)
-	ink := m.term.chrome.OverlayInk()
+	ink := styles.PlainOverlayInk()
 	return lipgloss.Height(m.renderAskHeader(contentW, ink))
 }
 
@@ -387,7 +381,7 @@ func (m *Model) renderAsk(width int) string {
 		return ""
 	}
 	_, contentW := overlayWidths(width)
-	ink := m.term.chrome.OverlayInk()
+	ink := styles.PlainOverlayInk()
 
 	var b strings.Builder
 	b.WriteString(m.renderAskHeader(contentW, ink))
@@ -399,7 +393,7 @@ func (m *Model) renderAsk(width int) string {
 	b.WriteByte('\n')
 	b.WriteString(m.renderAskFooter(contentW, ink))
 
-	return renderPanelFrame(m.term.chrome, width, b.String())
+	return renderPanelFrame(width, b.String())
 }
 
 // panelInner is the row width inside a panel, excluding the gutter.
@@ -489,5 +483,5 @@ func (m *Model) openAskFromToolStart(argsJSON json.RawMessage) {
 		return
 	}
 	m.panel.setAsk(newAskPrompt(args))
-	m.afterPanelChange()
+	m.relayoutIfReady()
 }

@@ -290,9 +290,6 @@ func userParam(m Message) (openai.ChatCompletionMessageParamUnion, error) {
 			URL: url,
 		}))
 	}
-	if len(parts) == 0 {
-		return openai.UserMessage(""), nil
-	}
 	return openai.UserMessage(parts), nil
 }
 

@@ -29,6 +29,5 @@ func TestChromeZeroValueSafe(_ *testing.T) {
 	var c Chrome
 	_ = c.InputBox()
 	_ = c.UserMsg()
-	_ = c.OverlayPanel()
-	_ = c.OverlayInk()
+	_ = PlainOverlayInk()
 }

@@ -3,6 +3,9 @@ package tools
 import (
 	"os"
 	"path/filepath"
+	"strings"
+
+	udiff "github.com/aymanbagabas/go-udiff"
 )
 
 // changeReasonDescription is the schema text for the reason edit and write must
@@ -28,4 +31,11 @@ func diffPreview(chg fileChange, err error, fallback string) string {
 		return fallback
 	}
 	return unifiedDiff(chg.rel, chg.before, chg.after)
+}
+
+// unifiedDiff returns a unified diff for before→after, or "" if identical.
+// path is used in ---/+++ headers. Edit/write results skip limitToolOutput so
+// the full patch reaches the UI and model.
+func unifiedDiff(path, before, after string) string {
+	return strings.TrimSuffix(udiff.Unified(path, path, before, after), "\n")
 }

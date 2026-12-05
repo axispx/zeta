@@ -89,15 +89,3 @@ func formatUnifiedDiff(diff string) (adds, dels int, body string) {
 	}
 	return adds, dels, b.String()
 }
-
-func countDiffLines(diff string) (adds, dels int) {
-	for _, line := range parseUnifiedDiff(diff) {
-		switch line.kind {
-		case diffAdd:
-			adds++
-		case diffDel:
-			dels++
-		}
-	}
-	return adds, dels
-}

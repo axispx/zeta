@@ -36,12 +36,6 @@ func Supports(providerID string) bool {
 	return KindFor(providerID) != KindNone
 }
 
-// Browser reports whether providerID signs in through the browser rather than
-// a device code.
-func Browser(providerID string) bool {
-	return KindFor(providerID) == KindBrowser
-}
-
 // RotatesRefreshToken reports whether providerID's refresh token is single-use:
 // the provider returns a new one and the redeemed token dies. A refresh
 // response for such a provider is unusable without a replacement token.

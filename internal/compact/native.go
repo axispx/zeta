@@ -68,7 +68,7 @@ func RunNative(ctx context.Context, c NativeCompleter, history []ai.Message, cfg
 	if c == nil {
 		return Result{}, fmt.Errorf("compact: nil completer")
 	}
-	if len(history) == 0 || (!force && !overBudget(history, cfg)) {
+	if len(history) == 0 || (!force && !OverBudget(history, cfg)) {
 		return Result{History: history}, nil
 	}
 

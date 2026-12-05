@@ -62,18 +62,16 @@ func Sniff(path string) (mime string, ok bool) {
 }
 
 func mimeFromMagic(b []byte) (string, bool) {
-	if len(b) >= 8 && b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G' {
+	switch {
+	case isPNG(b):
 		return MIMEPNG, true
-	}
-	if len(b) >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF {
+	case isJPEG(b):
 		return MIMEJPEG, true
-	}
-	if len(b) >= 6 && b[0] == 'G' && b[1] == 'I' && b[2] == 'F' && b[3] == '8' && (b[4] == '7' || b[4] == '9') && b[5] == 'a' {
+	case isGIF(b):
 		return MIMEGIF, true
-	}
-	if len(b) >= 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F' &&
-		b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P' {
+	case isWebP(b):
 		return MIMEWebP, true
+	default:
+		return "", false
 	}
-	return "", false
 }

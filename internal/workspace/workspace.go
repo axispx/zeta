@@ -81,12 +81,8 @@ func DisplayPath(abs string) string {
 
 // Branch returns the current branch name (or short SHA) for dir's git root.
 func Branch(dir string) string {
-	root := GitRoot(dir)
-	if root == "" {
-		return ""
-	}
-	headPath, ok := gitHeadPath(root)
-	if !ok {
+	_, headPath := gitRootAndHead(dir)
+	if headPath == "" {
 		return ""
 	}
 	return parseGitHead(headPath)

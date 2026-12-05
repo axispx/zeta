@@ -22,8 +22,6 @@ func TestNormalizePath(t *testing.T) {
 		{`/tmp/my\ file.png`, "/tmp/my file.png", true},
 		{"https://example.com/a.png", "", false},
 		{"line1\nline2", "", false},
-		{`C:\Users\a\x.png`, `C:\Users\a\x.png`, true},
-		{"file:///C:/Users/a/x.png", "C:/Users/a/x.png", true},
 		{"/tmp/a.png\n", "/tmp/a.png", true},
 		{"file:///tmp/my%20shot.png\n", "/tmp/my shot.png", true},
 	}

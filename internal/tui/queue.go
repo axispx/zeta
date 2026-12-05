@@ -212,7 +212,7 @@ func (m *Model) restoreQueuedIntoComposer() bool {
 	m.queue.prompts = nil
 	m.loadQueuedIntoComposer(p)
 	m.composer.textarea.MoveToEnd()
-	m.afterQueueChange()
+	m.relayoutIfReady()
 	return true
 }
 
@@ -220,14 +220,8 @@ func (m *Model) restoreQueuedIntoComposer() bool {
 func (m *Model) enqueuePrompt(text string, imgs []image.Ref) tea.Cmd {
 	m.queue.prompts = append(m.queue.prompts, newQueuedPrompt(text, imgs))
 	m.resetInput()
-	m.afterQueueChange()
+	m.relayoutIfReady()
 	return nil
-}
-
-func (m *Model) afterQueueChange() {
-	if m.term.ready {
-		m.layoutPreservingBottom()
-	}
 }
 
 // sendQueued submits the oldest queued follow-up as the next turn. Puts it
@@ -239,7 +233,7 @@ func (m *Model) sendQueued() tea.Cmd {
 	}
 	p := m.queue.prompts[0]
 	m.queue.prompts = m.queue.prompts[1:]
-	m.afterQueueChange()
+	m.relayoutIfReady()
 	return m.submitOrRequeue([]queuedPrompt{p})
 }
 
@@ -251,7 +245,7 @@ func (m *Model) submitOrRequeue(ps []queuedPrompt) tea.Cmd {
 	cmd := m.submitAfter(ps[:len(ps)-1], last.text, last.imgs)
 	if len(m.session.History) == nHist {
 		m.queue.prompts = append(append([]queuedPrompt(nil), ps...), m.queue.prompts...)
-		m.afterQueueChange()
+		m.relayoutIfReady()
 	}
 	return cmd
 }
@@ -260,7 +254,7 @@ func (m *Model) submitOrRequeue(ps []queuedPrompt) tea.Cmd {
 func (m *Model) steerPrompt(text string, imgs []image.Ref) tea.Cmd {
 	m.turn.current.steers.push(newQueuedPrompt(text, imgs))
 	m.resetInput()
-	m.afterQueueChange()
+	m.relayoutIfReady()
 	return nil
 }
 
@@ -299,7 +293,7 @@ func (m *Model) interruptWithSteers() tea.Cmd {
 	default: // compacting first: they go ahead of the queue
 		m.queue.prompts = append(rest, m.queue.prompts...)
 	}
-	m.afterQueueChange()
+	m.relayoutIfReady()
 	return cmd
 }
 

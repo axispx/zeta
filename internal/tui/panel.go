@@ -60,20 +60,6 @@ func (m *Model) abandonPanel() {
 	}
 }
 
-// interruptPanel handles esc/ctrl+c for post-turn panels.
-// Returns true when something was dismissed (caller should not quit further).
-// Open harness panels (perm/ask) return false so finishTurn abandons them. Only
-// Ctrl+C reaches this for a permission prompt — Esc is consumed by the prompt
-// itself (it denies) before key routing gets here.
-func (m *Model) interruptPanel() bool {
-	switch {
-	case m.panel.ask != nil, m.panel.perm != nil:
-		return false
-	default:
-		return false
-	}
-}
-
 // handlePanelKey routes keys to the exclusive panel.
 // handled=false for esc (and when no panel) so Update's interrupt path runs.
 func (m *Model) handlePanelKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
@@ -123,15 +109,13 @@ func (m *Model) renderPanel(width int) string {
 }
 
 // renderPanelFrame wraps option-list body in the shared panel chrome
-// (top rule + margin + overlay panel). Used by permission/ask/plan.
-func renderPanelFrame(chrome styles.Chrome, width int, body string) string {
+// (top rule + overlay panel). Used by permission/ask.
+func renderPanelFrame(width int, body string) string {
 	innerW, _ := overlayWidths(width)
-	panel := lipgloss.NewStyle().
-		MarginBottom(styles.InputMarginB).
-		Render(chrome.OverlayPanel().
-			Padding(0, styles.OverlayPadRight, 0, 0).
-			Width(innerW).
-			Render(body))
+	panel := styles.OverlayPanel.
+		Padding(0, styles.OverlayPadRight, 0, 0).
+		Width(innerW).
+		Render(body)
 	rule := lipgloss.NewStyle().Foreground(styles.Dim).Render(strings.Repeat("─", max(width, 1)))
 	return lipgloss.JoinVertical(lipgloss.Left, rule, panel)
 }
@@ -149,26 +133,6 @@ func padPanel(s string, pad int) string {
 	return strings.Join(lines, "\n")
 }
 
-// optionIndexAt maps terminal (x,y) to a 0-based option row under a title block.
-// titleH is the height of the panel header above the first option.
-// Assumes one line per row (permission / plan lists); ask rows carry
-// descriptions and use optionList.rowAt instead.
-// Returns -1 when the point is outside the option list.
-func optionIndexAt(x, y, viewportH, termW, titleH, nOpts int) int {
-	if nOpts < 1 {
-		return -1
-	}
-	rel := optionLineAt(x, y, viewportH, termW)
-	if rel < 0 {
-		return -1
-	}
-	idx := rel - titleH
-	if idx < 0 || idx >= nOpts {
-		return -1
-	}
-	return idx
-}
-
 // optionLineAt maps terminal (x,y) to a 0-based line below a title block,
 // or -1 when the point is outside the option column.
 func optionLineAt(x, y, viewportH, termW int) int {
@@ -180,11 +144,4 @@ func optionLineAt(x, y, viewportH, termW int) int {
 	}
 	// top rule; gap starts right after the transcript.
 	return y - viewportH - 1
-}
-
-// afterPanelChange re-lays out when a panel opens/closes while the TUI is ready.
-func (m *Model) afterPanelChange() {
-	if m.term.ready {
-		m.layoutPreservingBottom()
-	}
 }

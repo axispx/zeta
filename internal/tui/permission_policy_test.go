@@ -11,6 +11,7 @@ import (
 	"github.com/axispx/zeta/internal/harness"
 	"github.com/axispx/zeta/internal/permission"
 	"github.com/axispx/zeta/internal/policy"
+	"github.com/axispx/zeta/internal/styles"
 	"github.com/axispx/zeta/internal/tools"
 	"github.com/axispx/zeta/internal/workspace"
 )
@@ -163,7 +164,7 @@ func TestPromptPersistChainedCommand(t *testing.T) {
 		t.Fatalf("missing remember row in %q", out)
 	}
 	// The read-only `cd src` needs no rule, so the row never names it.
-	if row := stripANSI(p.list.render(60, (&Model{term: term{width: 80}}).term.chrome.OverlayInk())); strings.Contains(row, "cd src") {
+	if row := stripANSI(p.list.render(60, styles.PlainOverlayInk())); strings.Contains(row, "cd src") {
 		t.Fatalf("row must not offer a rule for a read-only part: %q", row)
 	}
 	// A chain of read-only parts runs on its own: nothing to remember.

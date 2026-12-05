@@ -36,7 +36,6 @@ const (
 	// KindErr means the turn failed.
 	KindErr
 	// KindReasoning is streamed reasoning / thinking tokens (UI only; not answer text).
-	// Appended after existing kinds so their iota values stay stable.
 	KindReasoning
 	// KindSteer is a user message the loop took in mid-turn (Message). The
 	// caller records it; the loop has already added it to the request.
@@ -122,10 +121,9 @@ type Decider interface {
 
 // Config runs a streaming completion with a tool loop.
 type Config struct {
-	Client   *ai.Client
-	Tools    []tools.Tool
-	Root     string
-	MaxTurns int // <=0 means unlimited
+	Client *ai.Client
+	Tools  []tools.Tool
+	Root   string
 	// Decider answers gated tool calls. Nil skips waiting.
 	Decider Decider
 	// Gate reports whether the harness must decide before this tool runs.
@@ -139,14 +137,13 @@ type Config struct {
 	// exceed it, the loop ends with KindCompact instead of sending it. Zero
 	// disables the check. See compact.Config.Budget.
 	Budget int
-	// StreamFn replaces Client.Stream when set (tests).
-	StreamFn func(context.Context, []ai.Message, []ai.Tool) <-chan ai.Event
+	// streamFn replaces Client.Stream when set (tests).
+	streamFn func(context.Context, []ai.Message, []ai.Tool) <-chan ai.Event
 }
 
-// Run executes completions and tools until the model stops calling tools,
-// an optional MaxTurns limit is hit, or ctx is cancelled. history is the
-// durable API transcript (user/assistant/tool only); system/developer must
-// already be prepended by the caller.
+// Run executes completions and tools until the model stops calling tools
+// or ctx is cancelled. history is the durable API transcript
+// (user/assistant/tool only); system/developer must already be prepended by the caller.
 func (c Config) Run(ctx context.Context, history []ai.Message) <-chan Event {
 	out := make(chan Event, eventBuffer)
 	go func() {
@@ -157,7 +154,6 @@ func (c Config) Run(ctx context.Context, history []ai.Message) <-chan Event {
 }
 
 func (c Config) run(ctx context.Context, history []ai.Message, out chan<- Event) {
-	maxTurns := c.MaxTurns // <=0: unlimited
 	defs := tools.Defs(c.Tools)
 	// The provider's count for the latest request, and where in history it
 	// stops: everything after mark is what the next request adds.
@@ -173,10 +169,6 @@ func (c Config) run(ctx context.Context, history []ai.Message, out chan<- Event)
 		// stopping here would hand back a loop that has done nothing.
 		if turn > 0 && c.overBudget(history, measured, mark) {
 			out <- Event{Kind: KindCompact}
-			return
-		}
-		if maxTurns > 0 && turn == maxTurns {
-			out <- Event{Kind: KindErr, Err: errToolLimit}
 			return
 		}
 
@@ -238,8 +230,8 @@ func (c Config) takeSteers(ctx context.Context, history []ai.Message, out chan<-
 }
 
 func (c Config) stream(ctx context.Context, history []ai.Message, defs []ai.Tool) <-chan ai.Event {
-	if c.StreamFn != nil {
-		return c.StreamFn(ctx, history, defs)
+	if c.streamFn != nil {
+		return c.streamFn(ctx, history, defs)
 	}
 	return c.Client.Stream(ctx, history, defs)
 }
@@ -279,9 +271,6 @@ func (c Config) streamOnce(ctx context.Context, history []ai.Message, defs []ai.
 	if asst.Role == "" && asst.Text == "" && len(asst.ToolCalls) == 0 {
 		out <- Event{Kind: KindDone}
 		return ai.Message{}, ai.Usage{}, nil, false
-	}
-	if asst.Role == "" {
-		asst.Role = ai.RoleAssistant
 	}
 	return asst, usage, plan, true
 }
@@ -367,9 +356,6 @@ var (
 func toolLabel(ts []tools.Tool, root, name string, args json.RawMessage) string {
 	t, ok := tools.ByName(ts, name)
 	if !ok {
-		t, ok = tools.ByName(tools.Build(), name)
-	}
-	if !ok {
 		return name
 	}
 	label := t.Summary(args)
@@ -399,9 +385,3 @@ func emitToolOut(ev chan<- Event, name, s string) {
 	default:
 	}
 }
-
-type toolLimitError struct{}
-
-func (toolLimitError) Error() string { return "tool loop limit reached" }
-
-var errToolLimit error = toolLimitError{}

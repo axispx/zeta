@@ -124,9 +124,8 @@ func PanelFromTerminal(termBg color.Color, dark bool, lift float64) color.Color 
 }
 
 // Chrome holds terminal-derived panel colors. Zero value is safe before
-// BackgroundColorMsg (padding-only panels, untinted banner).
+// BackgroundColorMsg (untinted user bubble).
 type Chrome struct {
-	Input  color.Color
 	Prompt color.Color
 }
 
@@ -154,17 +153,10 @@ func (c Chrome) UserMsg() lipgloss.Style {
 	return s
 }
 
-// OverlayPanel is the fill behind command/model lists above the input.
-func (c Chrome) OverlayPanel() lipgloss.Style {
-	s := lipgloss.NewStyle().Padding(1, OverlayPadRight, 0, 0)
-	if c.Input != nil {
-		s = s.Background(c.Input)
-	}
-	return s
-}
+// OverlayPanel frames command/model lists above the input.
+var OverlayPanel = lipgloss.NewStyle().Padding(1, OverlayPadRight, 0, 0)
 
-// OverlayInk is accent-list row styling. Gap carries panel fill so pad cells
-// don't punch through to the terminal background.
+// OverlayInk is accent-list row styling.
 type OverlayInk struct {
 	Row, Hint              lipgloss.Style
 	Selected, SelectedHint lipgloss.Style
@@ -172,30 +164,11 @@ type OverlayInk struct {
 	Header                 lipgloss.Style
 	Gap                    lipgloss.Style
 	Kbd, HintText          lipgloss.Style
-	// Warn marks a prompt payload that needs attention (a path outside the
-	// workspace). Panel fill is baked in like every other row style: a raw
-	// styles.OutsideWarn would paint its own background band across the panel.
+	// Warn marks a prompt payload that needs attention (a path outside the workspace).
 	Warn lipgloss.Style
 }
 
-// OverlayInk returns row styles with the input-panel fill baked in.
-func (c Chrome) OverlayInk() OverlayInk {
-	return OverlayInk{
-		Row:          c.withPanelBG(OverlayRow),
-		Hint:         c.withPanelBG(OverlayHint),
-		Selected:     c.withPanelBG(AccentRowSelected),
-		SelectedHint: c.withPanelBG(AccentHintSelected),
-		Current:      c.withPanelBG(AccentRowCurrent),
-		CurrentHint:  c.withPanelBG(AccentHintCurrent),
-		Header:       c.withPanelBG(OverlayHeader),
-		Gap:          c.withPanelBG(lipgloss.NewStyle()),
-		Kbd:          c.withPanelBG(Kbd),
-		HintText:     c.withPanelBG(HintText),
-		Warn:         c.withPanelBG(OutsideWarn),
-	}
-}
-
-// PlainOverlayInk is accent-row styling without panel fill (full-screen pickers).
+// PlainOverlayInk returns the shared accent-row styling.
 func PlainOverlayInk() OverlayInk {
 	return OverlayInk{
 		Row:          OverlayRow,
@@ -212,17 +185,9 @@ func PlainOverlayInk() OverlayInk {
 	}
 }
 
-// HintKbd renders "label key" using HintText + Kbd (panel fill baked in).
+// HintKbd renders "label key" using HintText + Kbd.
 func (ink OverlayInk) HintKbd(label, key string) string {
-	// Keep the separating space inside a styled span so it inherits panel BG.
 	return ink.HintText.Render(label+" ") + ink.Kbd.Render(key)
-}
-
-func (c Chrome) withPanelBG(s lipgloss.Style) lipgloss.Style {
-	if c.Input == nil {
-		return s
-	}
-	return s.Background(c.Input)
 }
 
 // MascotArt is the yeti face: a 20x8 pixel grid in quadrant blocks (2x2 pixels
@@ -247,6 +212,5 @@ const (
 	InputChromeH   = InputPadH
 	InputChromeV   = InputPadV
 	InputMarginH   = 1 // columns of empty space each side
-	InputMarginB   = 0 // rows below input before footer
 	GapBeforeInput = 1
 )

@@ -91,13 +91,6 @@ func TestActiveChoice(t *testing.T) {
 	}
 }
 
-func TestActiveModelID(t *testing.T) {
-	cfg := sampleConfig()
-	if got := cfg.ActiveModelID(); got != "deepseek-v4-flash" {
-		t.Fatalf("got %q, want deepseek-v4-flash", got)
-	}
-}
-
 func TestModelName(t *testing.T) {
 	cfg := sampleConfig()
 	if got := cfg.ModelName(); got != "DeepSeek V4 Flash" {
@@ -321,34 +314,6 @@ func TestSaveRoundTrip(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsProviderArray(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("ZETA_HOME", dir)
-	raw := `{
-  "active": "deepseek/deepseek-v4-flash",
-  "providers": [
-    {
-      "id": "deepseek",
-      "base_url": "https://api.deepseek.com/v1",
-      "api_key": "sk-test",
-      "models": {
-        "deepseek-v4-flash": {"context_window": 128000}
-      }
-    }
-  ]
-}`
-	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(raw), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, err := Load()
-	if err == nil {
-		t.Fatal("expected error for providers array")
-	}
-	if !strings.Contains(err.Error(), "unsupported config") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
 func TestLoadRejectsInvalidJSON(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("ZETA_HOME", dir)
@@ -518,7 +483,6 @@ func TestConnectPreset(t *testing.T) {
 	cfg := Config{}
 	pre := Preset{
 		ID: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com/v1",
-		DefaultModel: "deepseek-v4-flash",
 		Models: map[string]ModelDef{
 			"deepseek-v4-flash": {Name: "V4 Flash", ContextWindow: 1_000_000},
 			"deepseek-v4-pro":   {Name: "V4 Pro", ContextWindow: 1_000_000},
@@ -630,7 +594,7 @@ func TestConnectPresetNotCustom(t *testing.T) {
 
 func TestPresetsFromModels(t *testing.T) {
 	in := []models.Preset{{
-		ID: "x", Name: "X", BaseURL: "https://x/v1", DefaultModel: "m",
+		ID: "x", Name: "X", BaseURL: "https://x/v1",
 		Models: map[string]models.ModelInfo{
 			"m": {Name: "M", ContextWindow: 8_000, ReasoningEfforts: []string{"low", "high", "max"}},
 		},
@@ -689,28 +653,5 @@ func TestMergeCatalogModelsKeepsFast(t *testing.T) {
 	got := MergeCatalogModels(catalog, prev)
 	if !got["a"].Fast || got["b"].Fast {
 		t.Fatalf("merged = %#v", got)
-	}
-}
-
-func TestSetFastTiers(t *testing.T) {
-	cfg := sampleConfig()
-	p := cfg.Providers["deepseek"]
-	md := p.Models["deepseek-v4-flash"]
-	md.FastTier, md.Fast = "priority", true
-	p.Models["deepseek-v4-flash"] = md
-	cfg.Providers["deepseek"] = p
-
-	// A refreshed catalog without the tier clears the tier and the opt-in.
-	if err := cfg.SetFastTiers("deepseek", map[string]string{}); err != nil {
-		t.Fatal(err)
-	}
-	if got := cfg.Providers["deepseek"].Models["deepseek-v4-flash"]; got.FastTier != "" || got.Fast {
-		t.Fatalf("model = %#v", got)
-	}
-	if err := cfg.SetFastTiers("deepseek", map[string]string{"deepseek-v4-flash": " priority "}); err != nil {
-		t.Fatal(err)
-	}
-	if got := cfg.Providers["deepseek"].Models["deepseek-v4-flash"]; got.FastTier != "priority" || got.Fast {
-		t.Fatalf("model = %#v", got)
 	}
 }

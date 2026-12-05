@@ -36,7 +36,7 @@ func TestTurnRecordsMeasuredSpan(t *testing.T) {
 	if got, want := m.session.ContextMsgs, len(m.session.History); got != want {
 		t.Fatalf("contextMsgs = %d, want %d", got, want)
 	}
-	cfg := m.session.CompactConfig(m.session.Cfg)
+	cfg := m.session.CompactConfig()
 	if cfg.Measured != 4_100 || cfg.MeasuredMsgs != len(m.session.History) {
 		t.Fatalf("compactConfig measurement = %d/%d, want 4100/%d",
 			cfg.Measured, cfg.MeasuredMsgs, len(m.session.History))
@@ -53,7 +53,7 @@ func TestTurnWithoutUsageLeavesSpanUnset(t *testing.T) {
 	if m.session.ContextMsgs != 0 || m.session.ContextTokens != 0 {
 		t.Fatalf("unreported usage left contextTokens=%d contextMsgs=%d", m.session.ContextTokens, m.session.ContextMsgs)
 	}
-	cfg := m.session.CompactConfig(m.session.Cfg)
+	cfg := m.session.CompactConfig()
 	if cfg.Measured != 0 || cfg.MeasuredMsgs != 0 {
 		t.Fatalf("unreported usage carried a measurement: %+v", cfg)
 	}
@@ -77,7 +77,7 @@ func TestAutoCompactUsesMeasurement(t *testing.T) {
 	}
 
 	// No measurement: the estimate (~23k) is well inside the 128k window.
-	if m.session.ShouldAutoCompact(m.session.Client, m.session.Cfg) {
+	if m.session.ShouldAutoCompact() {
 		t.Fatal("small unmeasured history should not auto-compact")
 	}
 
@@ -85,13 +85,13 @@ func TestAutoCompactUsesMeasurement(t *testing.T) {
 	// buffer (128k - 20k = 108k). The estimate still says a few thousand.
 	m.session.ContextTokens = 110_000
 	m.session.ContextMsgs = len(m.session.History)
-	if !m.session.ShouldAutoCompact(m.session.Client, m.session.Cfg) {
+	if !m.session.ShouldAutoCompact() {
 		t.Fatal("a measurement over budget must trigger auto-compact")
 	}
 
 	// Just under, and it must not.
 	m.session.ContextTokens = 107_000
-	if m.session.ShouldAutoCompact(m.session.Client, m.session.Cfg) {
+	if m.session.ShouldAutoCompact() {
 		t.Fatal("a measurement under budget must not trigger auto-compact")
 	}
 }
@@ -106,7 +106,7 @@ func TestResetUsageClearsMeasurement(t *testing.T) {
 	if m.session.ContextTokens != 0 || m.session.ContextMsgs != 0 {
 		t.Fatalf("resetUsage left contextTokens=%d contextMsgs=%d", m.session.ContextTokens, m.session.ContextMsgs)
 	}
-	if m.session.CompactConfig(m.session.Cfg).Measured != 0 {
+	if m.session.CompactConfig().Measured != 0 {
 		t.Fatal("a cleared model must not report a measurement")
 	}
 }
@@ -141,13 +141,13 @@ func TestCompactRebasesMeasurement(t *testing.T) {
 	if m.session.ContextTokens >= 500_000 {
 		t.Fatalf("stale measurement survived compaction: %d", m.session.ContextTokens)
 	}
-	cfg := m.session.CompactConfig(m.session.Cfg)
+	cfg := m.session.CompactConfig()
 	if cfg.MeasuredMsgs != len(m.session.History) {
 		t.Fatalf("measured span = %d, want %d", cfg.MeasuredMsgs, len(m.session.History))
 	}
 	// The stale 500k must not be carried into a budget check on the shorter
 	// history, which would compact again immediately and forever.
-	if m.session.ShouldAutoCompact(m.session.Client, m.session.Cfg) {
+	if m.session.ShouldAutoCompact() {
 		t.Fatal("post-compaction state must not re-trigger compaction")
 	}
 }

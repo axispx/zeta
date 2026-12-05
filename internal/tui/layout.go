@@ -18,7 +18,7 @@ func (m *Model) layout() {
 	// gap [+ footer + input]; both are hidden while a panel replaces them.
 	chromeH := m.gapHeight()
 	if !m.inputBlocked() {
-		chromeH += footerRows + inputH + styles.InputChromeV + styles.InputMarginB
+		chromeH += footerRows + inputH + styles.InputChromeV
 	}
 	th := max(m.term.height-chromeH, minTranscriptH)
 
@@ -71,5 +71,12 @@ func (m *Model) repaintTranscript() {
 	m.setTranscriptContent()
 	if stickBottom {
 		m.transcript.viewport.GotoBottom()
+	}
+}
+
+// relayoutIfReady re-runs layoutPreservingBottom once the terminal has a size.
+func (m *Model) relayoutIfReady() {
+	if m.term.ready {
+		m.layoutPreservingBottom()
 	}
 }

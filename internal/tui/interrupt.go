@@ -6,7 +6,7 @@ import tea "charm.land/bubbletea/v2"
 const turnCancelledText = "Cancelled"
 
 // tryInterrupt cancels the topmost interruptible UI/work state.
-// Order: config → picker → panel → overlays → compact → turn.
+// Order: config → picker → overlays → compact → auth retry → turn.
 // Returns true when something was interrupted (Ctrl+C should not quit yet).
 func (m *Model) tryInterrupt() bool {
 	switch {
@@ -15,8 +15,6 @@ func (m *Model) tryInterrupt() bool {
 		return true
 	case m.picker.active:
 		m.picker.clear()
-		return true
-	case m.interruptPanel():
 		return true
 	case m.overlay.mode != overlayOff:
 		// Mode can stay overlayFiles while the list is hidden (no matches);
@@ -61,7 +59,7 @@ func (m *Model) handleCtrlC() tea.Cmd {
 	}
 	if m.queue.hasState() {
 		m.clearQueue()
-		m.afterQueueChange()
+		m.relayoutIfReady()
 		return nil
 	}
 	return m.requestQuit()

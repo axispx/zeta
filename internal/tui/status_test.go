@@ -11,6 +11,9 @@ import (
 	"github.com/axispx/zeta/internal/tools"
 )
 
+// busyStatusRows is blank + spinner so the label is not flush against the transcript.
+const busyStatusRows = 2
+
 func TestBusyLabel(t *testing.T) {
 	m := &Model{}
 	if got := m.busyLabel(); got != "" {

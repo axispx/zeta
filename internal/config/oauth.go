@@ -59,7 +59,6 @@ func OAuthFromToken(tok *oauth.TokenResponse) *OAuthCredential {
 		RefreshToken: tok.RefreshToken,
 		AccountID:    strings.TrimSpace(tok.AccountID),
 		ExpiresAt:    expiresAtFromToken(tok),
-		TokenType:    tok.TokenType,
 	}
 }
 
@@ -83,15 +82,11 @@ func (oc *OAuthCredential) ApplyToken(tok *oauth.TokenResponse) {
 	if exp := expiresAtFromToken(tok); exp > 0 {
 		oc.ExpiresAt = exp
 	}
-	if tok.TokenType != "" {
-		oc.TokenType = tok.TokenType
-	}
 	oc.RefreshFailed = false
 }
 
 // EnsureOAuthFresh proactively refreshes providerID when the access token is
-// near expiry. No-ops when expiry is unknown (ExpiresAt == 0) so a single-use
-// refresh token is not burned on every request — use RecoverOAuth after a 401.
+// near expiry.
 //
 // Returns true when the in-memory credential changed.
 func (c *Config) EnsureOAuthFresh(ctx context.Context, providerID string) (bool, error) {
@@ -238,15 +233,11 @@ func (c *Config) refreshOAuth(ctx context.Context, providerID string, mode refre
 }
 
 // oauthNeedsRefresh reports whether oc should be proactively refreshed.
-// Unknown expiry (0) skips proactive refresh — RecoverOAuth handles 401s.
 func oauthNeedsRefresh(oc *OAuthCredential) bool {
 	if oc == nil {
 		return false
 	}
 	if oc.RefreshFailed || strings.TrimSpace(oc.RefreshToken) == "" {
-		return false
-	}
-	if oc.ExpiresAt == 0 {
 		return false
 	}
 	return oc.ExpiresAt <= time.Now().UnixMilli()+oauthRefreshSkewMs

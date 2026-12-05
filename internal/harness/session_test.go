@@ -175,12 +175,12 @@ func TestApplyTitlePersistsAndIgnoresBlank(t *testing.T) {
 	}
 }
 
-func TestGenerateTitleWithoutClientOrPrompt(t *testing.T) {
-	s := &Session{Log: &session.Session{}}
-	if name, err := s.GenerateTitle(context.Background(), nil, "hello"); err != nil || name != "" {
+func TestSessionTitleWithoutClientOrPrompt(t *testing.T) {
+	var nilClient *ai.Client
+	if name, err := nilClient.SessionTitle(context.Background(), "hello"); err != nil || name != "" {
 		t.Fatalf("nil client: name=%q err=%v", name, err)
 	}
-	if name, err := s.GenerateTitle(context.Background(), &ai.Client{}, "   "); err != nil || name != "" {
+	if name, err := (&ai.Client{}).SessionTitle(context.Background(), "   "); err != nil || name != "" {
 		t.Fatalf("blank prompt: name=%q err=%v", name, err)
 	}
 }
@@ -193,7 +193,7 @@ func TestCommitUserPromptAppendsHistoryAndLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &Session{Log: log}
-	img := image.Ref{URL: "data:image/png;base64,AAAA", MIME: "image/png"}
+	img := image.Ref{URL: "data:image/png;base64,AAAA"}
 	if err := s.CommitUserPrompt("hello", []image.Ref{img}); err != nil {
 		t.Fatal(err)
 	}
@@ -333,21 +333,22 @@ func TestShouldAutoCompactNative(t *testing.T) {
 	cfg := windowedCfg(codex.BaseURL, 30_000)
 	client := codexSessionClient("m")
 
-	s := &Session{History: long, Cfg: cfg}
-	if !s.ShouldAutoCompact(client, cfg) {
+	s := &Session{History: long, Cfg: cfg, Client: client}
+	if !s.ShouldAutoCompact() {
 		t.Fatal("an over-budget history must compact")
 	}
-	s = &Session{History: long[:5], Cfg: cfg}
-	if s.ShouldAutoCompact(client, cfg) {
+	s = &Session{History: long[:5], Cfg: cfg, Client: client}
+	if s.ShouldAutoCompact() {
 		t.Fatal("a history within budget must not compact")
 	}
 	// Only one message: nothing a summarizer could split, but still over budget.
 	one := []ai.Message{{Role: ai.RoleUser, Text: strings.Repeat("word ", 30_000)}}
-	s = &Session{History: one, Cfg: cfg}
-	if s.ShouldAutoCompact(ai.New(config.Provider{BaseURL: "https://api.example.com/v1", APIKey: "k"}, "m"), cfg) {
+	s = &Session{History: one, Cfg: cfg, Client: ai.New(config.Provider{BaseURL: "https://api.example.com/v1", APIKey: "k"}, "m")}
+	if s.ShouldAutoCompact() {
 		t.Fatal("the summarizer has nothing to free in a single message")
 	}
-	if !s.ShouldAutoCompact(client, cfg) {
+	s.Client = client
+	if !s.ShouldAutoCompact() {
 		t.Fatal("a native provider is asked even when the summarizer could not split")
 	}
 }

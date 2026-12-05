@@ -11,7 +11,6 @@ import (
 	"github.com/atotto/clipboard"
 
 	"github.com/axispx/zeta/internal/image"
-	"github.com/axispx/zeta/internal/session"
 )
 
 // imageTokenRE matches inline image markers in the composer.
@@ -233,15 +232,9 @@ func userDisplayText(text string, imgs []image.Ref) string {
 	return b.String()
 }
 
-func userDisplayFromSession(text string, refs []session.ImageRef) string {
-	return userDisplayText(text, refs)
-}
-
 func (m *Model) afterComposerChange() {
 	m.syncTextareaStyles()
-	if m.term.ready {
-		m.layoutPreservingBottom()
-	}
+	m.relayoutIfReady()
 }
 
 // isPasteKey reports clipboard-paste chords. macOS terminals use super+v (⌘V);

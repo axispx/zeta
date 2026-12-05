@@ -248,25 +248,8 @@ func findGitSubcommand(words, wanted []string) (int, string, bool) {
 // gitUnsafeGlobalOption reports an option that changes which repository is read
 // or runs a command before the subcommand.
 func gitUnsafeGlobalOption(arg string) bool {
-	if slices.Contains([]string{
-		"-C", "-c", "-p", "--config-env", "--exec-path", "--git-dir",
-		"--namespace", "--paginate", "--super-prefix", "--work-tree",
-	}, arg) {
-		return true
-	}
-	// -C<path> and -c<name=value> carry their value inline.
-	if gitGlobalOptionWithInlineValue(arg) {
-		return true
-	}
-	for _, p := range []string{
-		"--config-env=", "--exec-path=", "--git-dir=", "--namespace=",
-		"--super-prefix=", "--work-tree=",
-	} {
-		if strings.HasPrefix(arg, p) {
-			return true
-		}
-	}
-	return false
+	return arg == "-p" || arg == "--paginate" ||
+		gitGlobalOptionWithValue(arg) || gitGlobalOptionWithInlineValue(arg)
 }
 
 // gitGlobalOptionWithValue reports a global option whose value is the next word,

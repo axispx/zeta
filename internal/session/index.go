@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/axispx/zeta/internal/paths"
 )
 
 const indexFile = "index.json"
@@ -17,7 +19,6 @@ const indexFile = "index.json"
 type IndexEntry struct {
 	ID      string `json:"id"`
 	Name    string `json:"name,omitempty"`
-	Created string `json:"created,omitempty"`
 	Updated string `json:"updated"`
 }
 
@@ -119,23 +120,15 @@ func (s *Session) upsertIndex() error {
 		if entries[i].ID != s.ID {
 			continue
 		}
-		if s.Created != "" {
-			entries[i].Created = s.Created
-		}
 		if s.Name != "" {
 			entries[i].Name = s.Name
 		}
 		entries[i].Updated = now
 		return writeIndex(dir, entries)
 	}
-	created := s.Created
-	if created == "" {
-		created = now
-	}
 	entries = append(entries, IndexEntry{
 		ID:      s.ID,
 		Name:    s.Name,
-		Created: created,
 		Updated: now,
 	})
 	return writeIndex(dir, entries)
@@ -170,12 +163,7 @@ func writeIndex(dir string, entries []IndexEntry) error {
 	}
 	data = append(data, '\n')
 	path := filepath.Join(dir, indexFile)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return fmt.Errorf("write session index: %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	if err := paths.WriteFileAtomic(path, data, 0o600); err != nil {
 		return fmt.Errorf("write session index: %w", err)
 	}
 	return nil

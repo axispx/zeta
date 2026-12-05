@@ -51,7 +51,7 @@ func limitToolOutput(s string) string {
 	if path != "" {
 		fmt.Fprintf(&b, "[truncated: kept head+tail; line-capped output (%d bytes, %d lines) saved to %s]\n",
 			fullBytes, fullLines, path)
-		b.WriteString("Inspect with bash (rg/sed/cat); the read tool is limited to the workspace.")
+		b.WriteString("Inspect with read or bash (rg/sed/cat).")
 	} else {
 		fmt.Fprintf(&b, "[truncated: kept head+tail; line-capped output was %d bytes / %d lines]",
 			fullBytes, fullLines)

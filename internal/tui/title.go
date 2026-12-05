@@ -7,7 +7,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/axispx/zeta/internal/ai"
-	"github.com/axispx/zeta/internal/harness"
 	"github.com/axispx/zeta/internal/session"
 )
 
@@ -16,11 +15,10 @@ type sessionTitleMsg struct {
 	err  error
 }
 
-// requestSessionTitle builds the async name request. sess is a copy, which is
-// fine: GenerateTitle does not mutate it, and ApplyTitle runs in the handler.
-func requestSessionTitle(sess harness.Session, client *ai.Client, prompt string) tea.Cmd {
+// requestSessionTitle builds the async name request.
+func requestSessionTitle(client *ai.Client, prompt string) tea.Cmd {
 	return func() tea.Msg {
-		name, err := sess.GenerateTitle(context.Background(), client, prompt)
+		name, err := client.SessionTitle(context.Background(), prompt)
 		return sessionTitleMsg{name: name, err: err}
 	}
 }
@@ -44,7 +42,7 @@ func (m *Model) ensureTitle(prompt string) tea.Cmd {
 		return nil
 	}
 	m.session.TitlePending = true
-	return requestSessionTitle(m.session, m.session.Client, prompt)
+	return requestSessionTitle(m.session.Client, prompt)
 }
 
 // firstUserPrompt is the oldest non-empty user text: the title seed for a

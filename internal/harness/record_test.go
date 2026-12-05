@@ -9,7 +9,7 @@ import (
 )
 
 func TestRecordFromAPIUser(t *testing.T) {
-	img := image.Ref{URL: "data:image/png;base64,AAAA", MIME: "image/png"}
+	img := image.Ref{URL: "data:image/png;base64,AAAA"}
 	rec := RecordFromAPI(ai.Message{Role: ai.RoleUser, Text: "hi", Images: []image.Ref{img}})
 	if rec.Role != session.RoleUser || rec.Text != "hi" {
 		t.Fatalf("rec=%+v", rec)

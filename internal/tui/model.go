@@ -2,8 +2,8 @@
 //
 // Model is the root Bubble Tea model: it routes messages, composes the frame,
 // and owns the interaction surfaces around the transcript — the composer, the
-// follow-up queue, the input-row panels that gate tool calls (permission, ask,
-// plan), and the picker, config, and overlay views. The session and every
+// follow-up queue, the input-row panels that gate tool calls (permission, ask),
+// and the picker, config, and overlay views. The session and every
 // decision a turn needs live in internal/harness; this package renders that
 // state and reports the user's answer back.
 package tui
@@ -159,7 +159,7 @@ func New(cfg config.Config, opts Options) (*Model, error) {
 		spinner: spinner.New(spinner.WithSpinner(spinner.MiniDot)),
 	}
 	m.composer.promptHist.reset()
-	applyTextareaStyles(&m.composer.textarea, nil)
+	applyTextareaStyles(&m.composer.textarea)
 	m.session.ApplyClient()
 
 	if opts.ResumeID != "" {
@@ -186,7 +186,7 @@ func New(cfg config.Config, opts Options) (*Model, error) {
 
 func (m *Model) applyPanels(termBg color.Color, dark bool) {
 	m.term.chrome = styles.NewChrome(termBg, dark)
-	applyTextareaStyles(&m.composer.textarea, nil)
+	applyTextareaStyles(&m.composer.textarea)
 	// User bubbles bake chrome into the prefix; rebuild on theme change.
 	m.transcript.invalidate()
 }
@@ -266,10 +266,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 
 	case authRetryResultMsg:
 		return m.handleAuthRetryResult(msg)
-
-	case fastTiersMsg:
-		m.handleFastTiers(msg)
-		return nil
 
 	case planUsageMsg:
 		m.handlePlanUsage(msg)
@@ -360,7 +356,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				return cmd
 			}
 		}
-		// Priority: esc → compact block → shift+tab →
+		// Priority: esc → compact block → queue/recall →
 		// paste → prompt history → plain Enter.
 		// Overlay nav/commit already handled above via handleOverlayKey.
 		switch {
@@ -381,7 +377,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.tryInterrupt()
 			return nil
 		case m.exclusiveJob():
-			// Block input while compact / self-update runs.
+			// Block input while compaction runs.
 			return nil
 		case msg.String() == "tab" && m.turn.current != nil && !m.composerIsEmpty():
 			return m.queueInput()

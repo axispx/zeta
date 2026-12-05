@@ -166,7 +166,7 @@ func TestPresetsBodyShowsCustomTag(t *testing.T) {
 			},
 		},
 	}
-	body, _ := d.presetsBody(48, styles.Chrome{}, styles.PlainOverlayInk())
+	body, _ := d.presetsBody(48, styles.PlainOverlayInk())
 	plain := stripANSI(body)
 	if !strings.Contains(plain, "Local") || !strings.Contains(plain, "(Custom)") {
 		t.Fatalf("expected Local (Custom) in body:\n%s", plain)

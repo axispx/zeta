@@ -188,16 +188,6 @@ func joinBlocks(a, b string) string {
 	}
 }
 
-// buildTranscriptFull renders everything with no cache (tests only).
-func (t *transcript) buildTranscriptFull(chrome styles.Chrome, turn *turnSession) string {
-	var b strings.Builder
-	b.WriteString(t.renderMessages(0, len(t.messages), chrome, turn))
-	if turn != nil && turn.thinking != "" {
-		writeThinkingTail(&b, turn.thinking, t.textW())
-	}
-	return b.String()
-}
-
 // setTranscriptContent paints the viewport from the transcript cache, the
 // current theme, and the live turn — the two inputs the surface depends on but
 // does not own.
@@ -668,11 +658,6 @@ func extractSelection(lines []string, start, end selPos) string {
 		b.WriteString(strings.TrimRight(ansi.Cut(plain, from, to), " "))
 	}
 	return strings.TrimRight(b.String(), "\n")
-}
-
-// extractSelectionString is a test helper over a newline-joined string.
-func extractSelectionString(content string, start, end selPos) string {
-	return extractSelection(strings.Split(content, "\n"), start, end)
 }
 
 // highlightSelection paints the active range onto a viewport-sized frame.

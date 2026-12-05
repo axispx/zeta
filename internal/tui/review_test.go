@@ -63,7 +63,7 @@ func TestReviewVerdicts(t *testing.T) {
 	// Approved: the loop is told to run, and no prompt opens.
 	m, replies := reviewModel(t)
 	m.handleReviewDone(reviewDoneMsg{id: 1, start: start, verdict: classifier.Verdict{
-		Approved: true, Result: classifier.Result{Label: classifier.LocalReversible, Source: "jev"},
+		Approved: true, Result: classifier.Result{Label: classifier.LocalReversible},
 	}})
 	if r := <-replies; r.Kind != harness.ReplyRun {
 		t.Fatalf("approved review should run the call: %+v", r)
@@ -79,7 +79,7 @@ func TestReviewVerdicts(t *testing.T) {
 	m, replies = reviewModel(t)
 	rows := len(m.transcript.messages)
 	m.handleReviewDone(reviewDoneMsg{id: 1, start: start, verdict: classifier.Verdict{
-		Result:  classifier.Result{Label: classifier.ReadOnly, Source: "jev"},
+		Result:  classifier.Result{Label: classifier.ReadOnly},
 		Concern: classifier.Risky,
 	}})
 	if m.panel.perm == nil {

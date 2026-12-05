@@ -9,6 +9,10 @@ import (
 
 // SessionTitle asks the model for a short chat title from the first user prompt.
 func (c *Client) SessionTitle(ctx context.Context, prompt string) (string, error) {
+	prompt = strings.TrimSpace(prompt)
+	if c == nil || prompt == "" {
+		return "", nil
+	}
 	text, err := c.Complete(ctx, []Message{
 		{
 			Role: RoleSystem,

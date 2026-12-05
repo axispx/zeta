@@ -42,7 +42,7 @@ func viewFor(name string) toolView {
 	case tools.WebFetch:
 		return toolView{busy: statusFetching}
 	case tools.AskUser:
-		return toolView{keepOut: true, busy: statusWaiting}
+		return toolView{busy: statusWaiting}
 	default:
 		return toolView{}
 	}
@@ -313,15 +313,11 @@ func renderToolCluster(msgs []Message) string {
 	start := 0
 	if n > maxGroupTools {
 		start = n - maxGroupTools
-		if b.Len() > 0 {
-			b.WriteByte('\n')
-		}
+		b.WriteByte('\n')
 		b.WriteString(styles.ToolMsg.Render("... " + strconv.Itoa(start) + " earlier items hidden"))
 	}
 	for i := start; i < n; i++ {
-		if b.Len() > 0 {
-			b.WriteByte('\n')
-		}
+		b.WriteByte('\n')
 		b.WriteString(styles.ToolMsg.Render(msgs[i].Text))
 	}
 	return b.String()

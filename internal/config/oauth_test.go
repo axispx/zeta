@@ -77,10 +77,9 @@ func TestOAuthFromToken(t *testing.T) {
 		AccessToken:  "a",
 		RefreshToken: "r",
 		ExpiresIn:    60,
-		TokenType:    "bearer",
 		AccountID:    "acct",
 	})
-	if oc == nil || oc.AccessToken != "a" || oc.RefreshToken != "r" || oc.TokenType != "bearer" {
+	if oc == nil || oc.AccessToken != "a" || oc.RefreshToken != "r" {
 		t.Fatalf("got %#v", oc)
 	}
 	if oc.AccountID != "acct" {
@@ -103,7 +102,6 @@ func TestApplyToken(t *testing.T) {
 		AccessToken:   "old",
 		RefreshToken:  "r",
 		ExpiresAt:     1,
-		TokenType:     "bearer",
 		RefreshFailed: true,
 	}
 	oc.ApplyToken(&oauth.TokenResponse{
@@ -152,10 +150,6 @@ func TestOAuthNeedsRefresh(t *testing.T) {
 		ExpiresAt:    time.Now().UnixMilli() + 60*60*1000,
 	}) {
 		t.Fatal("fresh")
-	}
-	// Unknown expiry must not burn the RT proactively.
-	if oauthNeedsRefresh(&OAuthCredential{RefreshToken: "r", ExpiresAt: 0}) {
-		t.Fatal("unknown expiry")
 	}
 	// Near expiry.
 	if !oauthNeedsRefresh(&OAuthCredential{

@@ -17,9 +17,30 @@ import (
 	"time"
 )
 
-// codexLoginTimeout bounds how long the loopback listener waits for the
-// browser to come back before giving up.
-const codexLoginTimeout = 5 * time.Minute
+// CodexOriginator identifies the client to OpenAI's authorize and Codex
+// backend endpoints. The subscription-scoped consent screen and the
+// chatgpt.com backend gate on it, so it has to match the registered client.
+const CodexOriginator = "codex_cli_rs"
+
+const (
+	// codexClientID is the public desktop OAuth client_id registered with OpenAI.
+	codexClientID     = "app_EMoamEEZ73f0CkXaXp7hrann"
+	codexIssuer       = "https://auth.openai.com"
+	codexScope        = "openid profile email offline_access"
+	codexAuthEndpoint = codexIssuer + "/oauth/authorize"
+	// codexRedirectHost must be "localhost" to match the registered client_id.
+	codexRedirectHost = "localhost"
+	codexRedirectPath = "/auth/callback"
+	// codexLoginTimeout bounds how long the loopback listener waits for the
+	// browser to come back before giving up.
+	codexLoginTimeout = 5 * time.Minute
+)
+
+// codexRedirectPort is the registered loopback port (var so tests can bind an ephemeral port).
+var codexRedirectPort = 1455
+
+// CodexTokenURL is the OpenAI token endpoint (var so tests can redirect).
+var CodexTokenURL = codexIssuer + "/oauth/token"
 
 // codexBrowserFlow is an in-flight ChatGPT login: the browser authorizes
 // against auth.openai.com and the redirect lands on a localhost listener.
@@ -57,7 +78,7 @@ func codexBeginBrowser() (Flow, error) {
 		return nil, err
 	}
 	port := listeners[0].Addr().(*net.TCPAddr).Port
-	redirectURI := fmt.Sprintf("http://%s:%d%s", CodexRedirectHost, port, CodexRedirectPath)
+	redirectURI := fmt.Sprintf("http://%s:%d%s", codexRedirectHost, port, codexRedirectPath)
 
 	f := &codexBrowserFlow{
 		authorizeURL: codexAuthorizeURL(redirectURI, challenge, state),
@@ -69,7 +90,7 @@ func codexBeginBrowser() (Flow, error) {
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc(CodexRedirectPath, f.handleCallback)
+	mux.HandleFunc(codexRedirectPath, f.handleCallback)
 	f.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	for _, ln := range listeners {
 		go func(ln net.Listener) { _ = f.srv.Serve(ln) }(ln)
@@ -82,9 +103,9 @@ func codexBeginBrowser() (Flow, error) {
 // and the browser follows whichever it picks. The IPv6 listener is best-effort
 // — it commonly fails on hosts with IPv6 disabled, where v4 alone suffices.
 func listenCodexLoopback() ([]net.Listener, error) {
-	primary, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", CodexRedirectPort))
+	primary, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", codexRedirectPort))
 	if err != nil {
-		return nil, fmt.Errorf("codex login: cannot listen on port %d: %w", CodexRedirectPort, err)
+		return nil, fmt.Errorf("codex login: cannot listen on port %d: %w", codexRedirectPort, err)
 	}
 	listeners := []net.Listener{primary}
 	port := primary.Addr().(*net.TCPAddr).Port
@@ -100,9 +121,9 @@ func listenCodexLoopback() ([]net.Listener, error) {
 func codexAuthorizeURL(redirectURI, challenge, state string) string {
 	q := url.Values{
 		"response_type":              {"code"},
-		"client_id":                  {CodexClientID},
+		"client_id":                  {codexClientID},
 		"redirect_uri":               {redirectURI},
-		"scope":                      {CodexScope},
+		"scope":                      {codexScope},
 		"code_challenge":             {challenge},
 		"code_challenge_method":      {"S256"},
 		"state":                      {state},
@@ -110,7 +131,7 @@ func codexAuthorizeURL(redirectURI, challenge, state string) string {
 		"codex_cli_simplified_flow":  {"true"},
 		"originator":                 {CodexOriginator},
 	}
-	return CodexAuthorizeURL + "?" + q.Encode()
+	return codexAuthEndpoint + "?" + q.Encode()
 }
 
 func (f *codexBrowserFlow) URL() string      { return f.authorizeURL }
@@ -183,7 +204,7 @@ func codexExchange(ctx context.Context, code, verifier, redirectURI string) (*To
 		"grant_type":    {"authorization_code"},
 		"code":          {code},
 		"redirect_uri":  {redirectURI},
-		"client_id":     {CodexClientID},
+		"client_id":     {codexClientID},
 		"code_verifier": {verifier},
 	}
 	tok, err := tokenRequest(ctx, CodexTokenURL, form)
@@ -202,7 +223,7 @@ func codexExchange(ctx context.Context, code, verifier, redirectURI string) (*To
 func codexRefresh(ctx context.Context, refreshToken string) (*TokenResponse, error) {
 	form := url.Values{
 		"grant_type":    {"refresh_token"},
-		"client_id":     {CodexClientID},
+		"client_id":     {codexClientID},
 		"refresh_token": {refreshToken},
 	}
 	tok, err := tokenRequest(ctx, CodexTokenURL, form)

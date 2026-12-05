@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"image/color"
 	"strings"
 	"unicode/utf8"
 
@@ -71,9 +70,6 @@ type configDialog struct {
 	active bool
 	draft  config.Config
 	// saved holds the last written config for the owning Model to collect.
-	// A callback cannot work here: Model.Update takes a value receiver, so a
-	// pointer captured when the dialog opened is stale by the next turn and
-	// its writes land in a discarded copy.
 	saved *config.Config
 
 	view configView
@@ -196,17 +192,17 @@ func (d *configDialog) UpdateForm(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-// View renders the centered dialog panel on a scrim (full terminal area).
-func (d *configDialog) View(chrome styles.Chrome, termW, areaW, areaH int) string {
+// View renders the centered dialog panel (full terminal area).
+func (d *configDialog) View(w, h int) string {
 	if !d.active {
 		return ""
 	}
-	dlg := NewDialog(chrome)
-	panel := d.renderPanel(chrome, termW, dlg)
+	dlg := NewDialog()
+	panel := d.renderPanel(w, dlg)
 	if panel == "" {
 		return ""
 	}
-	return dlg.Place(areaW, areaH, panel)
+	return dlg.Place(w, h, panel)
 }
 
 func (d *configDialog) paste(msg tea.PasteMsg) tea.Cmd {
@@ -260,14 +256,10 @@ func newFormInput(placeholder string, password bool) textinput.Model {
 	return ti
 }
 
-// formFieldView renders a field value (and focused cursor) with panel BG.
-func formFieldView(ti textinput.Model, width int, bg color.Color, focused bool) string {
+// formFieldView renders a field value (and focused cursor).
+func formFieldView(ti textinput.Model, width int, focused bool) string {
 	base := lipgloss.NewStyle()
 	ph := styles.Placeholder
-	if bg != nil {
-		base = base.Background(bg)
-		ph = ph.Background(bg)
-	}
 	val := ti.Value()
 	style := base
 	shown := val
@@ -424,15 +416,12 @@ func editQuery(q, key, text string) (string, bool) {
 	return q, false
 }
 
-func renderConfigSearch(query, placeholder string, innerW int, bg color.Color) string {
+func renderConfigSearch(query, placeholder string, innerW int) string {
 	bar := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(styles.Dim).
 		Padding(0, 1).
 		Width(innerW)
-	if bg != nil {
-		bar = bar.Background(bg).BorderBackground(bg)
-	}
 	if query == "" {
 		if placeholder == "" {
 			placeholder = "Search…"

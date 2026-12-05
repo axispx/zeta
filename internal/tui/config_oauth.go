@@ -245,7 +245,7 @@ func (d *configDialog) applyOAuthResult(tok *oauth.TokenResponse, preset *config
 		d.status = "OAuth failed: empty token"
 		return
 	}
-	pre, ok := d.connectPreset(oc, preset)
+	pre, ok := d.connectPreset(preset)
 	if !ok {
 		d.status = "unknown provider"
 		return
@@ -263,7 +263,7 @@ func (d *configDialog) applyOAuthResult(tok *oauth.TokenResponse, preset *config
 
 // connectPreset resolves the preset to connect with: what the login discovered,
 // else the provider's models.dev entry.
-func (d *configDialog) connectPreset(_ *config.OAuthCredential, discovered *config.Preset) (config.Preset, bool) {
+func (d *configDialog) connectPreset(discovered *config.Preset) (config.Preset, bool) {
 	if discovered != nil {
 		return *discovered, true
 	}

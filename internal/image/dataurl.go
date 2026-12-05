@@ -37,16 +37,12 @@ func RefFromBytes(data []byte, mime, name string) (Ref, error) {
 	if err != nil {
 		return Ref{}, err
 	}
-	mime = strings.TrimSpace(mime)
-	if mime == "" {
-		mime = MIMEPNG
-	}
-	return Ref{URL: url, MIME: mime, Name: name}, nil
+	return Ref{URL: url, Name: name}, nil
 }
 
 // RefFromPath sniffs and reads a local image file into a data: Ref.
 func RefFromPath(path string) (Ref, error) {
-	mime, ok := Sniff(path)
+	byExt, ok := extMIME[strings.ToLower(filepath.Ext(path))]
 	if !ok {
 		return Ref{}, fmt.Errorf("image %s: not a supported image", path)
 	}
@@ -54,7 +50,7 @@ func RefFromPath(path string) (Ref, error) {
 	if err != nil {
 		return Ref{}, err
 	}
-	// Prefer magic over extension when available.
+	mime := byExt
 	if m, magicOK := mimeFromMagic(data); magicOK {
 		mime = m
 	}

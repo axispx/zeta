@@ -36,7 +36,7 @@ func (m *Model) View() tea.View {
 		if h < 1 {
 			h = 1
 		}
-		return m.programView(m.config.View(m.term.chrome, w, w, h))
+		return m.programView(m.config.View(w, h))
 	}
 
 	// Stack: (transcript + gap [+ floating overlay]) | input? | footer.
@@ -88,10 +88,7 @@ func (m *Model) renderInput() string {
 	inputW := max(m.term.width, minInputInnerW+styles.InputChromeH)
 	inputH := max(m.composer.textarea.Height(), inputMinHeight)
 
-	input := m.term.chrome.InputBox().Width(inputW).Height(inputH + styles.InputPadV).Render(m.composer.textarea.View())
-	return lipgloss.NewStyle().
-		MarginBottom(styles.InputMarginB).
-		Render(input)
+	return m.term.chrome.InputBox().Width(inputW).Height(inputH + styles.InputPadV).Render(m.composer.textarea.View())
 }
 
 func (m *Model) renderFooter() string {

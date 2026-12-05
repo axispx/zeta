@@ -137,9 +137,6 @@ func (s *Session) InstallOAuth(providerID string, oc *config.OAuthCredential) {
 	cpy := *oc
 	p.OAuth = &cpy
 	p.APIKey = ""
-	if s.Cfg.Providers == nil {
-		s.Cfg.Providers = map[string]config.Provider{}
-	}
 	s.Cfg.Providers[providerID] = p
 	s.ApplyClient()
 }

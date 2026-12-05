@@ -127,7 +127,7 @@ func (m *Model) terminalStatus() zterm.Status {
 				Msg:   "Updating zeta",
 			}
 		}
-		return zterm.ClearStatus("")
+		return zterm.ClearStatus()
 	}
 	if m.panel.perm != nil {
 		return zterm.Status{

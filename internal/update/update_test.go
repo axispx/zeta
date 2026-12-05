@@ -118,7 +118,6 @@ func TestCheckAvailable(t *testing.T) {
 		GOARCH:  "arm64",
 		Client:  srv.Client(),
 		BaseAPI: srv.URL,
-		Repo:    "axispx/zeta",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +142,6 @@ func TestApplyAlreadyLatest(t *testing.T) {
 		GOARCH:  "arm64",
 		Client:  srv.Client(),
 		BaseAPI: srv.URL,
-		Repo:    "axispx/zeta",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -176,7 +174,6 @@ func TestApplyUpdates(t *testing.T) {
 		GOARCH:  "amd64",
 		Client:  srv.Client(),
 		BaseAPI: srv.URL,
-		Repo:    "axispx/zeta",
 	})
 	if err != nil {
 		t.Fatal(err)

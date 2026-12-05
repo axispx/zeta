@@ -6,16 +6,15 @@
 //	ESC ] 7501 ; key=value:key=value ... ESC \
 //
 // Reports replace their addressed record completely, so callers that want app
-// or title preserved include them in every report. Free-text fields (title and
-// msg) are sanitized to single-line UTF-8 without control characters and
-// standard-base64 encoded within the protocol's hard byte limits.
+// preserved include it in every report. Free-text msg is sanitized to
+// single-line UTF-8 without control characters and standard-base64 encoded
+// within the protocol's hard byte limits.
 package term
 
 import (
 	"encoding/base64"
 	"io"
 	"os"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -50,11 +49,7 @@ const (
 const (
 	MaxSequenceBytes = 4096
 	MaxMsgBytes      = 2048
-	MaxTitleBytes    = 192
 	MaxAppBytes      = 32
-	MaxIDBytes       = 128
-	MaxIDSegBytes    = 32
-	MaxIDDepth       = 8
 )
 
 const (
@@ -65,30 +60,21 @@ const (
 // Status is one OSC 7501 program status report. It is comparable so callers
 // can deduplicate consecutive identical reports.
 type Status struct {
-	State       State
-	Kind        Kind   // emitted only when State == StateBlocked
-	ID          string // optional slash-delimited path; empty addresses the root record
-	App         string // optional stable identifier ([A-Za-z0-9_.+-]{1,32})
-	Title       string // optional single-line label (base64 UTF-8, max 192 decoded bytes)
-	Msg         string // optional single-line status message (base64 UTF-8, max 2048 decoded bytes)
-	Progress    int    // 0..100; emitted only when HasProgress && (StateWorking || StateBlocked)
-	HasProgress bool
+	State State
+	Kind  Kind   // emitted only when State == StateBlocked
+	App   string // optional stable identifier ([A-Za-z0-9_.+-]{1,32})
+	Msg   string // optional single-line status message (base64 UTF-8, max 2048 decoded bytes)
 }
 
-// ClearStatus returns a status report that removes the addressed record and
-// its subtree. Passing an empty id removes every record on the terminal.
-func ClearStatus(id string) Status {
-	return Status{State: StateClear, ID: id}
+// ClearStatus returns a status report that removes every record on the terminal.
+func ClearStatus() Status {
+	return Status{State: StateClear}
 }
 
 // Encode serializes s as a complete OSC 7501 escape sequence terminated with
-// ST (ESC \). Returns "" if State is unrecognized or ID violates the protocol
-// grammar.
+// ST (ESC \). Returns "" if State is unrecognized.
 func (s Status) Encode() string {
 	if !validState(s.State) {
-		return ""
-	}
-	if s.ID != "" && !validID(s.ID) {
 		return ""
 	}
 
@@ -97,11 +83,6 @@ func (s Status) Encode() string {
 	b.WriteString(osc7501Prefix)
 	b.WriteString("state=")
 	b.WriteString(string(s.State))
-
-	if s.ID != "" {
-		b.WriteString(":id=")
-		b.WriteString(s.ID)
-	}
 
 	if s.State == StateClear {
 		b.WriteString(oscST)
@@ -113,19 +94,9 @@ func (s Status) Encode() string {
 		b.WriteString(string(s.Kind))
 	}
 
-	if s.HasProgress && (s.State == StateWorking || s.State == StateBlocked) && s.Progress >= 0 && s.Progress <= 100 {
-		b.WriteString(":progress=")
-		b.WriteString(strconv.Itoa(s.Progress))
-	}
-
 	if validIdent(s.App, MaxAppBytes) {
 		b.WriteString(":app=")
 		b.WriteString(s.App)
-	}
-
-	if title := sanitizeText(s.Title, MaxTitleBytes); title != "" {
-		b.WriteString(":title=")
-		b.WriteString(base64.StdEncoding.EncodeToString([]byte(title)))
 	}
 
 	if msg := sanitizeText(s.Msg, MaxMsgBytes); msg != "" {
@@ -196,22 +167,6 @@ func validKind(k Kind) bool {
 	default:
 		return false
 	}
-}
-
-func validID(id string) bool {
-	if len(id) == 0 || len(id) > MaxIDBytes {
-		return false
-	}
-	segs := strings.Split(id, "/")
-	if len(segs) > MaxIDDepth {
-		return false
-	}
-	for _, seg := range segs {
-		if !validIdent(seg, MaxIDSegBytes) {
-			return false
-		}
-	}
-	return true
 }
 
 // validIdent checks [A-Za-z0-9_.+-]{1,maxLen}.

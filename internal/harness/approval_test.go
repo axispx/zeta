@@ -133,8 +133,8 @@ func TestApprovalForPersistRule(t *testing.T) {
 	}
 
 	edit := ApprovalFor(plan, root, tools.Edit, json.RawMessage(`{"path":"a.go"}`))
-	if !edit.Call.Persist {
-		t.Fatal("an in-workspace edit target is rememberable in principle")
+	if edit.Call.Persist {
+		t.Fatal("edit must not persist a rule")
 	}
 	if len(edit.Choices) != 2 {
 		t.Fatalf("edit must stay allow-or-deny: %+v", edit.Choices)

@@ -737,7 +737,7 @@ func TestCodexTailDeveloperBlocksStayInInput(t *testing.T) {
 		{Role: RoleAssistant, ToolCalls: []ToolCall{{ID: "c1", Name: "read", Arguments: `{}`}}},
 		{Role: RoleTool, Text: "contents", ToolCallID: "c1"},
 	}
-	build := func(tail ...string) (string, []any) {
+	build := func(tail ...string) (string, []codexInputItem) {
 		msgs := append(append([]Message(nil), head...), history...)
 		for _, text := range tail {
 			msgs = append(msgs, Message{Role: RoleDeveloper, Text: text})

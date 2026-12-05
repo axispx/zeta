@@ -82,8 +82,7 @@ ChatGPT account the tokens are scoped to and is required by the backend:
         "access_token": "eyJ...",
         "refresh_token": "v1.M...",
         "account_id": "8f4c…",
-        "expires_at": 1780000000000,
-        "token_type": "bearer"
+        "expires_at": 1780000000000
       },
       "models": {
         "gpt-5.5": { "context_window": 272000, "reasoning_efforts": ["low", "medium", "high"] }
@@ -95,7 +94,7 @@ ChatGPT account the tokens are scoped to and is required by the backend:
 
 ## Fast mode
 
-Codex models that advertise a fast tier (the backend lists it per model, e.g. "1.5x speed, increased usage") can be switched to it with **`/fast`**. It toggles the active model, shows `Fast` next to the model in the footer, and sends `service_tier` with every request. It is off by default because it uses more of your plan's quota. The setting is stored per model (`"fast": true`); `fast_tier` is the tier id the backend reported. A model with no recorded tier (connected before fast mode existed) reads it from the Codex catalog the first time you run `/fast`, so no reconnect is needed.
+Codex models that advertise a fast tier (the backend lists it per model, e.g. "1.5x speed, increased usage") can be switched to it with **`/fast`**. It toggles the active model, shows `Fast` next to the model in the footer, and sends `service_tier` with every request. It is off by default because it uses more of your plan's quota. The setting is stored per model (`"fast": true`); `fast_tier` is the tier id the backend reported.
 
 ## Auto review
 

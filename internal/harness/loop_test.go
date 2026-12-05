@@ -300,7 +300,7 @@ func TestSteerJoinsTurnAtToolBoundary(t *testing.T) {
 	steers := [][]ai.Message{{{Role: ai.RoleUser, Text: "nudge"}}}
 	c := Config{
 		Tools: tools.Build(), Root: t.TempDir(),
-		StreamFn: scriptedStream([]ai.Message{
+		streamFn: scriptedStream([]ai.Message{
 			{Role: ai.RoleAssistant, ToolCalls: []ai.ToolCall{{ID: "c1", Name: tools.Bash, Arguments: `{"command":"true"}`}}},
 			{Role: ai.RoleAssistant, Text: "done"},
 		}, &seen),
@@ -339,7 +339,7 @@ func TestSteerKeepsTurnGoingAfterFinalAnswer(t *testing.T) {
 	var seen [][]ai.Message
 	steers := [][]ai.Message{{{Role: ai.RoleUser, Text: "one more thing"}}}
 	c := Config{
-		StreamFn: scriptedStream([]ai.Message{
+		streamFn: scriptedStream([]ai.Message{
 			{Role: ai.RoleAssistant, Text: "first"},
 			{Role: ai.RoleAssistant, Text: "second"},
 		}, &seen),
@@ -405,7 +405,7 @@ func TestLoopHandsBackWhenNextRequestWontFit(t *testing.T) {
 	var requests int
 	c := Config{
 		Tools: tools.Build(), Root: t.TempDir(), Budget: 1_000,
-		StreamFn: meteredStream([]ai.Message{toolRound(), {Role: ai.RoleAssistant, Text: "done"}}, []int64{1_000, 0}, &requests),
+		streamFn: meteredStream([]ai.Message{toolRound(), {Role: ai.RoleAssistant, Text: "done"}}, []int64{1_000, 0}, &requests),
 	}
 	evs := collect(c, []ai.Message{{Role: ai.RoleUser, Text: "go"}})
 	ks := kindsOf(evs)
@@ -432,7 +432,7 @@ func TestLoopWithinBudgetKeepsGoing(t *testing.T) {
 	var requests int
 	c := Config{
 		Tools: tools.Build(), Root: t.TempDir(), Budget: 1_000_000,
-		StreamFn: meteredStream([]ai.Message{toolRound(), {Role: ai.RoleAssistant, Text: "done"}}, []int64{1_000, 1_100}, &requests),
+		streamFn: meteredStream([]ai.Message{toolRound(), {Role: ai.RoleAssistant, Text: "done"}}, []int64{1_000, 1_100}, &requests),
 	}
 	evs := collect(c, []ai.Message{{Role: ai.RoleUser, Text: "go"}})
 	if requests != 2 || evs[len(evs)-1].Kind != KindDone {
@@ -444,7 +444,7 @@ func TestLoopBudgetZeroDisablesCheck(t *testing.T) {
 	var requests int
 	c := Config{
 		Tools: tools.Build(), Root: t.TempDir(),
-		StreamFn: meteredStream([]ai.Message{toolRound(), {Role: ai.RoleAssistant, Text: "done"}}, []int64{9_000_000, 0}, &requests),
+		streamFn: meteredStream([]ai.Message{toolRound(), {Role: ai.RoleAssistant, Text: "done"}}, []int64{9_000_000, 0}, &requests),
 	}
 	evs := collect(c, []ai.Message{{Role: ai.RoleUser, Text: "go"}})
 	if requests != 2 || evs[len(evs)-1].Kind != KindDone {
@@ -458,7 +458,7 @@ func TestLoopSendsFirstRequestOverBudget(t *testing.T) {
 	var requests int
 	c := Config{
 		Budget:   1,
-		StreamFn: meteredStream([]ai.Message{{Role: ai.RoleAssistant, Text: "done"}}, []int64{0}, &requests),
+		streamFn: meteredStream([]ai.Message{{Role: ai.RoleAssistant, Text: "done"}}, []int64{0}, &requests),
 	}
 	evs := collect(c, []ai.Message{{Role: ai.RoleUser, Text: strings.Repeat("big ", 5_000)}})
 	if requests != 1 || evs[len(evs)-1].Kind != KindDone {
@@ -471,7 +471,7 @@ func TestLoopEstimatesWithoutUsage(t *testing.T) {
 	var requests int
 	c := Config{
 		Tools: tools.Build(), Root: t.TempDir(), Budget: 3_000,
-		StreamFn: meteredStream([]ai.Message{toolRound(), {Role: ai.RoleAssistant, Text: "done"}}, []int64{0, 0}, &requests),
+		streamFn: meteredStream([]ai.Message{toolRound(), {Role: ai.RoleAssistant, Text: "done"}}, []int64{0, 0}, &requests),
 	}
 	evs := collect(c, []ai.Message{{Role: ai.RoleUser, Text: strings.Repeat("big ", 5_000)}})
 	if requests != 1 || evs[len(evs)-1].Kind != KindCompact {

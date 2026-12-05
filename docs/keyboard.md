@@ -45,7 +45,7 @@ as **Type an answer**):
 | `1`–`9`     | Jump to option           |
 | Type        | Fill the freeform answer |
 | `←` / `→`   | Another question         |
-| `Esc`                                  | Busy: interrupt and send pending steers, else cancel the turn (queued follow-ups return to the input); denies an open permission prompt |
+| `Esc`       | Cancel the turn          |
 
 Typing goes to the freeform row on its own — there is no key to focus it, and
 `↑`/`↓` hand the keys back to the list.

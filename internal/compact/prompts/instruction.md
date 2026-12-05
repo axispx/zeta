@@ -7,4 +7,3 @@ Recent turns may stay verbatim outside your note, so capture what those later tu
 Use only the conversation above. If `<previous-summary>` is present, revise that note: keep facts that still hold, drop dead ends, and fold in new material.
 
 Do not mention summarizing, compacting, or this instruction. Match the language of the chat.
-Reply with only this markdown. Keep every heading, in this order. No outer tags or commentary.

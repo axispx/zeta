@@ -61,10 +61,6 @@ func CallFor(plan policy.Policy, root, tool string, args json.RawMessage) Call {
 		rel, outside := tools.EditTarget(root, tools.ArgPath(args))
 		c.Match.Path = rel
 		c.Outside = outside
-		if rel != "" {
-			c.Rule = policy.Rule{Tool: tool, Path: rel, Action: policy.ActionAllow}
-			c.Persist = true
-		}
 	case tools.Read:
 		abs, rel, outside := tools.ResolveTarget(root, tools.ArgPath(args))
 		c.Outside = outside
@@ -255,7 +251,7 @@ func (s *Session) GrantDir(dir string) {
 		return
 	}
 	dir = filepath.Clean(dir)
-	if dir == "" || dir == "." {
+	if dir == "." {
 		return
 	}
 	s.mu.Lock()

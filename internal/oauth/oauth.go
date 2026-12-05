@@ -33,8 +33,6 @@ type TokenResponse struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token,omitempty"`
 	ExpiresIn    int64  `json:"expires_in"` // seconds
-	TokenType    string `json:"token_type"` // "bearer"
-	Scope        string `json:"scope,omitempty"`
 	// IDToken is the OIDC id_token, when the provider issues one (codex).
 	IDToken string `json:"id_token,omitempty"`
 
@@ -99,20 +97,20 @@ func xaiRefresh(ctx context.Context, refreshToken string) (*TokenResponse, error
 	form := url.Values{
 		"grant_type":    {"refresh_token"},
 		"refresh_token": {refreshToken},
-		"client_id":     {XaiClientID},
+		"client_id":     {xaiClientID},
 	}
 	return tokenRequest(ctx, XaiTokenURL, form)
 }
 
-func xaiStartDevice(ctx context.Context) (DeviceCode, error) {
+func xaiStartDevice(ctx context.Context) (deviceCode, error) {
 	form := url.Values{
-		"client_id": {XaiClientID},
-		"scope":     {XaiScope},
+		"client_id": {xaiClientID},
+		"scope":     {xaiScope},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, XaiDeviceAuthorizeURL,
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, xaiDeviceAuthorizeURL,
 		strings.NewReader(form.Encode()))
 	if err != nil {
-		return DeviceCode{}, err
+		return deviceCode{}, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
@@ -120,29 +118,29 @@ func xaiStartDevice(ctx context.Context) (DeviceCode, error) {
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return DeviceCode{}, fmt.Errorf("device code request: %w", err)
+		return deviceCode{}, fmt.Errorf("device code request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if err != nil {
-		return DeviceCode{}, fmt.Errorf("read device code response: %w", err)
+		return deviceCode{}, fmt.Errorf("read device code response: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return DeviceCode{}, fmt.Errorf("device code: %s (status %d)", string(body), resp.StatusCode)
+		return deviceCode{}, fmt.Errorf("device code: %s (status %d)", string(body), resp.StatusCode)
 	}
 
-	var raw deviceCodeResponse
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return DeviceCode{}, fmt.Errorf("parse device code: %w", err)
+	var dc deviceCode
+	if err := json.Unmarshal(body, &dc); err != nil {
+		return deviceCode{}, fmt.Errorf("parse device code: %w", err)
 	}
-	if raw.DeviceCode == "" {
-		return DeviceCode{}, fmt.Errorf("device code: empty device_code in response")
+	if dc.DeviceCode == "" {
+		return deviceCode{}, fmt.Errorf("device code: empty device_code in response")
 	}
-	return raw.toDeviceCode(), nil
+	return dc, nil
 }
 
-func xaiPollDevice(ctx context.Context, device DeviceCode) (*TokenResponse, error) {
+func xaiPollDevice(ctx context.Context, device deviceCode) (*TokenResponse, error) {
 	interval := time.Duration(device.Interval) * time.Second
 	if interval < 5*time.Second {
 		interval = 5 * time.Second
@@ -150,9 +148,9 @@ func xaiPollDevice(ctx context.Context, device DeviceCode) (*TokenResponse, erro
 	deadline := time.Now().Add(time.Duration(device.ExpiresIn) * time.Second)
 
 	pollForm := url.Values{
-		"grant_type":  {XaiDeviceGrantType},
+		"grant_type":  {xaiDeviceGrantType},
 		"device_code": {device.DeviceCode},
-		"client_id":   {XaiClientID},
+		"client_id":   {xaiClientID},
 	}
 
 	for time.Now().Before(deadline) {

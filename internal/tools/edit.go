@@ -75,11 +75,13 @@ type editArgs struct {
 }
 
 func planEdit(root string, args editArgs) (fileChange, error) {
-	abs, _, _, err := resolvePath(root, args.Path)
+	abs, rel, outside, err := resolvePath(root, args.Path)
 	if err != nil {
 		return fileChange{}, err
 	}
-	rel := displayPath(root, abs)
+	if outside {
+		rel = abs
+	}
 
 	_, statErr := os.Stat(abs)
 	exists := statErr == nil

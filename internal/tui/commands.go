@@ -1,14 +1,12 @@
 package tui
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/axispx/zeta/internal/codex"
 	"github.com/axispx/zeta/internal/config"
 	"github.com/axispx/zeta/internal/harness"
 	"github.com/axispx/zeta/internal/image"
@@ -157,16 +155,23 @@ func (o *filterOverlay) visibleModels(query string) []config.ModelChoice {
 	return search.Filter(query, o.models, modelChoiceHaystack)
 }
 
-// commandPrefixKey is the slash token without leading '/' (prefix match target).
-func commandPrefixKey(c command) string { return strings.TrimPrefix(c.name, "/") }
-
 func matchCommands(prefix string) []command {
 	if !strings.HasPrefix(prefix, "/") {
 		return nil
 	}
 	// Prefix on the command name only — small fixed vocabulary; fuzzy subsequence
 	// on desc ("new" → /clear) is more surprising than helpful.
-	return search.Prefix(strings.TrimPrefix(prefix, "/"), commands, 0, commandPrefixKey)
+	q := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(prefix, "/")))
+	if q == "" {
+		return append([]command(nil), commands...)
+	}
+	var out []command
+	for _, c := range commands {
+		if strings.HasPrefix(strings.ToLower(strings.TrimPrefix(c.name, "/")), q) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func lookupCommand(name string) (command, bool) {
@@ -272,9 +277,7 @@ func (m *Model) cancelOverlay() {
 	m.closeOverlay()
 	if owns {
 		m.resetInput()
-		if m.term.ready {
-			m.layoutPreservingBottom()
-		}
+		m.relayoutIfReady()
 	}
 }
 
@@ -295,7 +298,7 @@ func (m *Model) runCommand(name string) tea.Cmd {
 	case "/model":
 		m.openModelOverlay()
 	case "/fast":
-		return m.toggleFast()
+		m.toggleFast()
 	case "/config":
 		return m.openConfigDialog()
 	case "/update":
@@ -310,9 +313,7 @@ func (m *Model) fillSkillSlash(name string) {
 	m.closeOverlay()
 	m.composer.textarea.SetValue(name + " ")
 	m.composer.textarea.MoveToEnd()
-	if m.term.ready {
-		m.layoutPreservingBottom()
-	}
+	m.relayoutIfReady()
 }
 
 func (m *Model) openConfigDialog() tea.Cmd {
@@ -387,9 +388,7 @@ func (m *Model) openModelOverlay() {
 			break
 		}
 	}
-	if m.term.ready {
-		m.layoutPreservingBottom()
-	}
+	m.relayoutIfReady()
 }
 
 func (m *Model) selectModel() {
@@ -421,27 +420,15 @@ func (m *Model) selectModel() {
 	m.refreshTranscript()
 }
 
-// toggleFast flips fast mode on the active model and persists it. A Codex model
-// with no tier recorded (connected before fast mode existed, or a stale model
-// cache) first re-reads the account's catalog rather than making the user sign
-// in again. The tier is a request field, not part of the cached prefix, so the
-// context is kept.
-func (m *Model) toggleFast() tea.Cmd {
+// toggleFast flips fast mode on the active model and persists it. The tier is
+// a request field, not part of the cached prefix, so the context is kept.
+func (m *Model) toggleFast() {
 	choice, ok := m.session.Cfg.ActiveChoice()
 	if !ok {
 		m.noteError("no active model")
-		return nil
+		return
 	}
-	p, _ := m.session.Cfg.Provider(choice.ProviderID)
-	if !m.session.Cfg.ActiveFast() && p.Models[choice.ModelID].FastTier == "" && codex.IsEndpoint(p.BaseURL) {
-		return m.refreshFastTiers(choice)
-	}
-	m.setFast(choice, !m.session.Cfg.ActiveFast())
-	return nil
-}
-
-// setFast applies and saves fast mode for choice, then reports it.
-func (m *Model) setFast(choice config.ModelChoice, on bool) {
+	on := !m.session.Cfg.ActiveFast()
 	if err := m.session.Cfg.SetFast(choice.ProviderID, choice.ModelID, on); err != nil {
 		m.noteError(err.Error())
 		return
@@ -457,47 +444,6 @@ func (m *Model) setFast(choice config.ModelChoice, on bool) {
 	} else {
 		m.noteSystem("Fast mode off")
 	}
-}
-
-// fastTiersMsg is the outcome of re-reading the Codex model catalog for /fast.
-type fastTiersMsg struct {
-	choice config.ModelChoice
-	models []codex.Model
-	err    error
-}
-
-// refreshFastTiers reads the account's Codex catalog with the current token.
-// The cmd works on a clone: Update must not share the live config with another
-// goroutine.
-func (m *Model) refreshFastTiers(choice config.ModelChoice) tea.Cmd {
-	cfg := m.session.Cfg.Clone()
-	return func() tea.Msg {
-		p, _ := cfg.Provider(choice.ProviderID)
-		var accountID string
-		if p.OAuth != nil {
-			accountID = p.OAuth.AccountID
-		}
-		models, err := codex.Models(context.Background(), p.AuthToken(), accountID)
-		return fastTiersMsg{choice: choice, models: models, err: err}
-	}
-}
-
-// handleFastTiers records the freshly read tiers, then turns fast mode on.
-func (m *Model) handleFastTiers(msg fastTiersMsg) {
-	if msg.err != nil {
-		m.noteError("Fast mode: " + msg.err.Error())
-		return
-	}
-	_ = codex.SaveModels(msg.models)
-	tiers := make(map[string]string, len(msg.models))
-	for _, cm := range msg.models {
-		tiers[cm.Slug] = cm.FastTier
-	}
-	if err := m.session.Cfg.SetFastTiers(msg.choice.ProviderID, tiers); err != nil {
-		m.noteError(err.Error())
-		return
-	}
-	m.setFast(msg.choice, true)
 }
 
 // cycleModelReasoning walks the highlighted /model row's effort over the
@@ -736,7 +682,7 @@ func (m *Model) renderCommandOverlay(width int) string {
 		return ""
 	}
 	innerW, contentW := overlayWidths(width)
-	ink := m.term.chrome.OverlayInk()
+	ink := styles.PlainOverlayInk()
 	nameW := paletteNameWidth(m.overlay.cmds)
 	var b strings.Builder
 	for i, c := range m.overlay.cmds {
@@ -829,7 +775,7 @@ func (m *Model) renderModelOverlay(width int) string {
 	}
 
 	innerW, contentW := overlayWidths(width)
-	ink := m.term.chrome.OverlayInk()
+	ink := styles.PlainOverlayInk()
 	// Drop leading newline from shared list helper (overlay has no header above).
 	body := strings.TrimPrefix(
 		renderModelChoiceList(visible, m.overlay.selected, m.session.Cfg.Active, "active", contentW, modelOverlayMaxRows, ink),
@@ -853,7 +799,7 @@ func overlayWidths(termW int) (innerW, contentW int) {
 
 // paintOverlay fills the list with panel chrome so it doesn't blend into the transcript.
 func (m *Model) paintOverlay(body string, innerW int) string {
-	return m.term.chrome.OverlayPanel().Width(innerW).Render(body)
+	return styles.OverlayPanel.Width(innerW).Render(body)
 }
 
 // renderModelChoiceList paints a scrollable model list.

@@ -204,20 +204,6 @@ func (c *Config) SetFast(providerID, modelID string, on bool) error {
 	})
 }
 
-// SetFastTiers records the fast service tier a provider's catalog reports for
-// each model id; a model absent from tiers (or mapped to "") has none, and
-// loses its fast opt-in with it. Does not Save.
-func (c *Config) SetFastTiers(providerID string, tiers map[string]string) error {
-	return c.withProvider(providerID, func(p *Provider) error {
-		for id, md := range p.Models {
-			md.FastTier = strings.TrimSpace(tiers[id])
-			md.Fast = md.Fast && md.FastTier != ""
-			p.Models[id] = md
-		}
-		return nil
-	})
-}
-
 // DeleteModel removes a model from a provider. The provider is kept even if it
 // has no models left. If the model was active, Active is reselected or cleared.
 func (c *Config) DeleteModel(providerID, modelID string) error {

@@ -36,8 +36,6 @@ type Options struct {
 	Target string
 	// GOOS / GOARCH select the release asset. Empty → runtime values.
 	GOOS, GOARCH string
-	// Repo is "owner/name". Empty → axispx/zeta.
-	Repo string
 	// Client is used for GitHub API and asset downloads. Empty → default client.
 	Client *http.Client
 	// BaseAPI overrides the GitHub API root (tests). Empty → api.github.com.
@@ -48,7 +46,6 @@ type Options struct {
 type Result struct {
 	From, To      string
 	AlreadyLatest bool
-	Path          string
 }
 
 // Check reports whether a newer GitHub Release exists. It does not download.
@@ -100,7 +97,7 @@ func Apply(ctx context.Context, opts Options) (Result, error) {
 // check compares the current version to GitHub's latest release.
 // opts must already be normalized.
 func check(ctx context.Context, opts Options) (Result, release, error) {
-	res := Result{From: opts.Current, Path: opts.Target}
+	res := Result{From: opts.Current}
 
 	if err := checkSupported(opts); err != nil {
 		return res, release{}, err
@@ -132,9 +129,6 @@ func check(ctx context.Context, opts Options) (Result, release, error) {
 }
 
 func normalize(opts Options) Options {
-	if opts.Repo == "" {
-		opts.Repo = defaultRepo
-	}
 	if opts.GOOS == "" {
 		opts.GOOS = runtime.GOOS
 	}
@@ -235,7 +229,7 @@ func (r release) assetURLs(artifact string) (binURL, sumURL string, err error) {
 }
 
 func latestRelease(ctx context.Context, opts Options) (release, error) {
-	url := strings.TrimRight(opts.BaseAPI, "/") + "/repos/" + opts.Repo + "/releases/latest"
+	url := strings.TrimRight(opts.BaseAPI, "/") + "/repos/" + defaultRepo + "/releases/latest"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return release{}, err

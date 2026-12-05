@@ -37,16 +37,13 @@ type Provider struct {
 	Name   string           `json:"name"`
 	API    string           `json:"api"`
 	NPM    string           `json:"npm"`
-	Env    []string         `json:"env"`
 	Models map[string]Model `json:"models"`
 }
 
 // Model is one models.dev model entry (fields we use).
 type Model struct {
-	ID               string            `json:"id"`
 	Name             string            `json:"name"`
 	Status           string            `json:"status"`
-	ToolCall         bool              `json:"tool_call"`
 	ReasoningOptions []ReasoningOption `json:"reasoning_options"`
 	Limit            Limit             `json:"limit"`
 }
@@ -76,11 +73,10 @@ type ModelInfo struct {
 // Preset is an OpenAI-compatible provider template from the catalog.
 // Convert via config.PresetsFromModels at the config boundary.
 type Preset struct {
-	ID           string
-	Name         string
-	BaseURL      string
-	Models       map[string]ModelInfo
-	DefaultModel string // preferred Active when reconnecting with that model enabled
+	ID      string
+	Name    string
+	BaseURL string
+	Models  map[string]ModelInfo
 }
 
 // CachePath returns $ZETA_HOME/cache/models.json.
@@ -178,11 +174,7 @@ func writeCache(path string, catalog map[string]Provider) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return paths.WriteFileAtomic(path, data, 0o644)
 }
 
 func presetsFromCatalog(catalog map[string]Provider) []Preset {
@@ -281,7 +273,6 @@ func toPreset(p Provider) (Preset, bool) {
 		return Preset{}, false
 	}
 	models := map[string]ModelInfo{}
-	var defaultModel string
 	ids := make([]string, 0, len(p.Models))
 	for id := range p.Models {
 		ids = append(ids, id)
@@ -301,9 +292,6 @@ func toPreset(p Provider) (Preset, bool) {
 			name = id
 		}
 		models[id] = ModelInfo{Name: name, ContextWindow: ctx, ReasoningEfforts: effortValues(m)}
-		if defaultModel == "" {
-			defaultModel = id
-		}
 	}
 	if len(models) == 0 {
 		return Preset{}, false
@@ -313,10 +301,9 @@ func toPreset(p Provider) (Preset, bool) {
 		name = p.ID
 	}
 	return Preset{
-		ID:           p.ID,
-		Name:         name,
-		BaseURL:      base,
-		Models:       models,
-		DefaultModel: defaultModel,
+		ID:      p.ID,
+		Name:    name,
+		BaseURL: base,
+		Models:  models,
 	}, true
 }

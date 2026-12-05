@@ -63,7 +63,7 @@ func TestClassifyErr(t *testing.T) {
 func TestToAPIMessagesMultimodal(t *testing.T) {
 	dataURL := "data:image/png;base64,iVBORw0KGgo="
 	msgs, err := toAPIMessages([]Message{
-		{Role: RoleUser, Text: "look", Images: []Image{{URL: dataURL, MIME: "image/png", Name: "a.png"}}},
+		{Role: RoleUser, Text: "look", Images: []Image{{URL: dataURL, Name: "a.png"}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -86,13 +86,13 @@ func TestToAPIMessagesMultimodal(t *testing.T) {
 	}
 
 	_, err = toAPIMessages([]Message{
-		{Role: RoleUser, Text: "x", Images: []Image{{URL: "", MIME: "image/png"}}},
+		{Role: RoleUser, Text: "x", Images: []Image{{URL: ""}}},
 	})
 	if err == nil {
 		t.Fatal("expected empty URL error")
 	}
 	_, err = toAPIMessages([]Message{
-		{Role: RoleUser, Text: "x", Images: []Image{{URL: "/tmp/a.png", MIME: "image/png"}}},
+		{Role: RoleUser, Text: "x", Images: []Image{{URL: "/tmp/a.png"}}},
 	})
 	if err == nil {
 		t.Fatal("expected non-data URL error")

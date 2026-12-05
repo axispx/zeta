@@ -66,11 +66,7 @@ func (globTool) Run(ctx context.Context, root string, raw json.RawMessage) (stri
 		return "", fmt.Errorf("pattern is required")
 	}
 
-	abs, err := resolveSearchDir(root, args.Path)
-	if err != nil {
-		return "", err
-	}
-	target, err := rgTarget(root, abs)
+	target, err := resolveSearchDir(root, args.Path)
 	if err != nil {
 		return "", err
 	}

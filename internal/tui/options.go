@@ -26,7 +26,7 @@ type optionRow struct {
 }
 
 // optionList is the shared list controller for panel choice UIs
-// (permission, plan approval, ask options). Owns selection + key/mouse.
+// (permission, ask options). Owns selection + key/mouse.
 type optionList struct {
 	selected int
 	rows     []optionRow
@@ -202,9 +202,8 @@ func renderOptionRows(rows []optionRow, selected, contentW int, ink styles.Overl
 }
 
 // optionHintLines wraps a row's hint into the unindented lines painted under its
-// label. Nil when no hint. A hint may be several lines — the always-allow row
-// lists one remembered rule per line — so each is wrapped on its own rather than
-// the block being reflowed. Indentation is the renderer's business, so wrapped
+// label. Nil when no hint. Multi-line hints are wrapped line-by-line rather than
+// reflowed as one block. Indentation is the renderer's business, so wrapped
 // widths stay stable.
 func optionHintLines(r optionRow, contentW int) []string {
 	hint := strings.TrimSpace(r.hint)

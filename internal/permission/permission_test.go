@@ -268,9 +268,7 @@ func TestCallFor(t *testing.T) {
 		},
 		{
 			name: "edit-inside", tool: tools.Edit, args: `{"path":"src/a.go"}`,
-			wantMatch:   policy.Match{Tool: tools.Edit, Path: "src/a.go"},
-			wantRule:    policy.Rule{Tool: tools.Edit, Path: "src/a.go", Action: policy.ActionAllow},
-			wantPersist: true,
+			wantMatch: policy.Match{Tool: tools.Edit, Path: "src/a.go"},
 		},
 		{
 			name: "edit-outside", tool: tools.Edit, args: `{"path":"../a.go"}`,
@@ -279,9 +277,7 @@ func TestCallFor(t *testing.T) {
 		},
 		{
 			name: "write-subdir", tool: tools.Write, args: `{"path":"sub/a.go"}`,
-			wantMatch:   policy.Match{Tool: tools.Write, Path: "sub/a.go"},
-			wantRule:    policy.Rule{Tool: tools.Write, Path: "sub/a.go", Action: policy.ActionAllow},
-			wantPersist: true,
+			wantMatch: policy.Match{Tool: tools.Write, Path: "sub/a.go"},
 		},
 		{
 			name: "read-inside", tool: tools.Read, args: `{"path":"a.go"}`,

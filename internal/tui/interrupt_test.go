@@ -178,7 +178,7 @@ func TestTryInterruptRestoresUnstartedPrompt(t *testing.T) {
 }
 
 func TestTryInterruptRestoresUnstartedPromptWithImage(t *testing.T) {
-	img := image.Ref{URL: "data:image/png;base64,AAAA", MIME: "image/png", Name: "shot.png"}
+	img := image.Ref{URL: "data:image/png;base64,AAAA", Name: "shot.png"}
 	m := testModel()
 	m.transcript.messages = []Message{{Role: RoleUser, Text: userDisplayText("look", []image.Ref{img})}}
 	m.session.History = []ai.Message{{Role: ai.RoleUser, Text: "look", Images: []image.Ref{img}}}

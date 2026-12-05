@@ -30,17 +30,22 @@ func TrustTarget(cwd string) string {
 
 // GitRoot returns the absolute git repository root containing dir, or "".
 func GitRoot(dir string) string {
+	root, _ := gitRootAndHead(dir)
+	return root
+}
+
+func gitRootAndHead(dir string) (root, headPath string) {
 	abs, err := absDir(dir)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	for {
-		if _, ok := gitHeadPath(abs); ok {
-			return abs
+		if head, ok := gitHeadPath(abs); ok {
+			return abs, head
 		}
 		parent := filepath.Dir(abs)
 		if parent == abs {
-			return ""
+			return "", ""
 		}
 		abs = parent
 	}

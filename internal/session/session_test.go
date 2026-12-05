@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/axispx/zeta/internal/ai"
+	"github.com/axispx/zeta/internal/image"
 )
 
 func TestCwdKey(t *testing.T) {
@@ -48,8 +49,8 @@ func TestAppendResume(t *testing.T) {
 	if err := s.Append(Record{
 		Role: RoleUser,
 		Text: "fix the auth middleware timeout",
-		Images: []ImageRef{
-			{URL: "data:image/png;base64,AAAA", MIME: "image/png", Name: "shot.png"},
+		Images: []image.Ref{
+			{URL: "data:image/png;base64,AAAA", Name: "shot.png"},
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -81,7 +82,7 @@ func TestAppendResume(t *testing.T) {
 	if len(recs2) != 2 {
 		t.Fatalf("recs = %#v", recs2)
 	}
-	if len(recs2[0].Images) != 1 || recs2[0].Images[0].URL != "data:image/png;base64,AAAA" || recs2[0].Images[0].MIME != "image/png" {
+	if len(recs2[0].Images) != 1 || recs2[0].Images[0].URL != "data:image/png;base64,AAAA" {
 		t.Fatalf("images = %#v", recs2[0].Images)
 	}
 
@@ -120,7 +121,7 @@ func TestAppendResume(t *testing.T) {
 	if entries[0].ID != s.ID || entries[0].Name != "Auth Middleware Fix" {
 		t.Fatalf("index entry = %#v", entries[0])
 	}
-	if entries[0].Updated == "" || entries[0].Created == "" {
+	if entries[0].Updated == "" {
 		t.Fatalf("index timestamps missing: %#v", entries[0])
 	}
 }
@@ -360,45 +361,6 @@ func TestDropLastUserUnpersistsEmpty(t *testing.T) {
 	}
 	if len(recs) != 1 || recs[0].Text != "retry" {
 		t.Fatalf("recs=%#v", recs)
-	}
-}
-
-func TestLoadSkipsUnknownEventTypes(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("ZETA_HOME", home)
-	proj := filepath.Join(t.TempDir(), "proj")
-
-	s, err := New(proj)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Append(Record{Role: RoleUser, Text: "before"}); err != nil {
-		t.Fatal(err)
-	}
-	// Inject a deleted side-channel event (old todos snapshots) between messages.
-	f, err := os.OpenFile(s.Path, os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.WriteString(`{"type":"todos","items":[{"id":"1","subject":"legacy","status":"pending"}]}` + "\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Append(Record{Role: RoleAgent, Text: "after"}); err != nil {
-		t.Fatal(err)
-	}
-
-	s2, recs, err := OpenID(proj, s.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s2.ID != s.ID {
-		t.Fatalf("id = %q", s2.ID)
-	}
-	if len(recs) != 2 || recs[0].Text != "before" || recs[1].Text != "after" {
-		t.Fatalf("recs = %#v", recs)
 	}
 }
 

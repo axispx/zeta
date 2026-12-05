@@ -218,8 +218,7 @@ type planUsageMsg struct {
 }
 
 // fetchPlanUsage asks the provider for the account's plan quota. The cmd works
-// on a config clone: Bubble Tea's value-receiver Update must not share the live
-// map with another goroutine.
+// on a config clone so Update does not share the live map with another goroutine.
 func (m *Model) fetchPlanUsage() tea.Cmd {
 	cfg := m.session.Cfg.Clone()
 	return func() tea.Msg {

@@ -45,26 +45,14 @@ func TestStatusEncodeBasicReports(t *testing.T) {
 			want: "\x1b]7501;state=error:app=zeta:msg=" + base64.StdEncoding.EncodeToString([]byte("request failed")) + "\x1b\\",
 		},
 		{
-			name: "child record with progress and title",
-			st: Status{
-				State:       StateWorking,
-				ID:          "us-east",
-				Title:       "US East",
-				Progress:    40,
-				HasProgress: true,
-				Msg:         "Pushing image",
-			},
-			want: "\x1b]7501;state=working:id=us-east:progress=40:title=VVMgRWFzdA==:msg=UHVzaGluZyBpbWFnZQ==\x1b\\",
-		},
-		{
 			name: "clear all",
-			st:   ClearStatus(""),
+			st:   ClearStatus(),
 			want: "\x1b]7501;state=clear\x1b\\",
 		},
 		{
-			name: "clear subtree drops other fields",
-			st:   Status{State: StateClear, ID: "build/test", App: "zeta", Msg: "ignored"},
-			want: "\x1b]7501;state=clear:id=build/test\x1b\\",
+			name: "clear drops other fields",
+			st:   Status{State: StateClear, App: "zeta", Msg: "ignored"},
+			want: "\x1b]7501;state=clear\x1b\\",
 		},
 	}
 	for _, tt := range tests {
@@ -95,20 +83,6 @@ func TestStatusEncodeFieldGatingAndValidation(t *testing.T) {
 		t.Fatalf("unknown kind must be omitted: %q", got)
 	}
 
-	// Progress is only emitted for working or blocked, and only in 0..100.
-	got = Status{State: StateDone, Progress: 50, HasProgress: true, App: "zeta"}.Encode()
-	if strings.Contains(got, "progress=") {
-		t.Fatalf("progress must not be emitted for done: %q", got)
-	}
-	got = Status{State: StateWorking, Progress: 101, HasProgress: true, App: "zeta"}.Encode()
-	if strings.Contains(got, "progress=") {
-		t.Fatalf("out-of-range progress must be omitted: %q", got)
-	}
-	got = Status{State: StateWorking, Progress: 0, HasProgress: true, App: "zeta"}.Encode()
-	if !strings.Contains(got, ":progress=0:") {
-		t.Fatalf("progress=0 must be emitted when HasProgress=true: %q", got)
-	}
-
 	// Invalid app is omitted rather than poisoning the sequence.
 	got = Status{State: StateIdle, App: "bad:app"}.Encode()
 	if got != "\x1b]7501;state=idle\x1b\\" {
@@ -117,23 +91,6 @@ func TestStatusEncodeFieldGatingAndValidation(t *testing.T) {
 	got = Status{State: StateIdle, App: strings.Repeat("a", MaxAppBytes+1)}.Encode()
 	if got != "\x1b]7501;state=idle\x1b\\" {
 		t.Fatalf("overlong app = %q", got)
-	}
-
-	// Invalid id rejects the whole report (must never fall back to root).
-	badIDs := []string{
-		"/leading",
-		"trailing/",
-		"a//b",
-		"has space",
-		"bad:char",
-		strings.Repeat("a", MaxIDSegBytes+1),
-		"a/b/c/d/e/f/g/h/i", // 9 levels > MaxIDDepth (8)
-		strings.Repeat("aaaaaaaaaaaaaaa/", 8) + "a",
-	}
-	for _, id := range badIDs {
-		if got := (Status{State: StateWorking, ID: id}).Encode(); got != "" {
-			t.Fatalf("invalid id %q produced %q, want empty", id, got)
-		}
 	}
 }
 
@@ -154,16 +111,13 @@ func TestStatusEncodeSanitizesControlCharsAndANSI(t *testing.T) {
 }
 
 func TestStatusEncodeEnforcesByteLimitsOnUTF8(t *testing.T) {
-	// Multi-byte UTF-8 rune ("é" = 2 bytes, "🚀" = 4 bytes) must truncate cleanly
-	// on rune boundaries without exceeding MaxMsgBytes / MaxTitleBytes.
-	bigMsg := strings.Repeat("🚀", 600)   // 2400 bytes > 2048
-	bigTitle := strings.Repeat("é", 120) // 240 bytes > 192
+	// Multi-byte UTF-8 rune ("🚀" = 4 bytes) must truncate cleanly
+	// on rune boundaries without exceeding MaxMsgBytes.
+	bigMsg := strings.Repeat("🚀", 600) // 2400 bytes > 2048
 
 	seq := Status{
 		State: StateWorking,
-		ID:    "a/b/c/d/e/f/g/h",
 		App:   "zeta",
-		Title: bigTitle,
 		Msg:   bigMsg,
 	}.Encode()
 	if seq == "" {
@@ -178,14 +132,6 @@ func TestStatusEncodeEnforcesByteLimitsOnUTF8(t *testing.T) {
 	for _, p := range strings.Split(body, ":") {
 		k, v, _ := strings.Cut(p, "=")
 		pairs[k] = v
-	}
-
-	decTitle, err := base64.StdEncoding.DecodeString(pairs["title"])
-	if err != nil {
-		t.Fatalf("decode title: %v", err)
-	}
-	if len(decTitle) > MaxTitleBytes || !utf8.Valid(decTitle) {
-		t.Fatalf("title len=%d valid=%v", len(decTitle), utf8.Valid(decTitle))
 	}
 
 	decMsg, err := base64.StdEncoding.DecodeString(pairs["msg"])

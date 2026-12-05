@@ -381,8 +381,8 @@ func TestTermStatusQuitSequencesClearBeforeQuit(t *testing.T) {
 		t.Fatalf("expected sequenced RawMsg + QuitMsg, got %#v", msgs)
 	}
 	raw, ok := msgs[0].(tea.RawMsg)
-	if !ok || raw.Msg != zterm.ClearStatus("").Encode() {
-		t.Fatalf("first msg = %#v, want RawMsg(%q)", msgs[0], zterm.ClearStatus("").Encode())
+	if !ok || raw.Msg != zterm.ClearStatus().Encode() {
+		t.Fatalf("first msg = %#v, want RawMsg(%q)", msgs[0], zterm.ClearStatus().Encode())
 	}
 	if _, ok := msgs[1].(tea.QuitMsg); !ok {
 		t.Fatalf("second msg = %#v, want tea.QuitMsg", msgs[1])

@@ -68,11 +68,7 @@ func (grepTool) Run(ctx context.Context, root string, raw json.RawMessage) (stri
 		return "", fmt.Errorf("pattern is required")
 	}
 
-	abs, err := resolveSearchPath(root, args.Path)
-	if err != nil {
-		return "", err
-	}
-	target, err := rgTarget(root, abs)
+	_, target, err := resolveSearchPath(root, args.Path)
 	if err != nil {
 		return "", err
 	}

@@ -79,7 +79,7 @@ func main() {
 	p := tea.NewProgram(model)
 	final, err := p.Run()
 	if err != nil {
-		_ = term.WriteStatusTTY(os.Stdout, term.ClearStatus(""))
+		_ = term.WriteStatusTTY(os.Stdout, term.ClearStatus())
 		fmt.Fprintf(os.Stderr, "tui: %v\n", err)
 		os.Exit(1)
 	}

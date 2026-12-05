@@ -10,7 +10,6 @@ import (
 
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/axispx/zeta/internal/harness"
 	"github.com/axispx/zeta/internal/permission"
@@ -906,44 +905,10 @@ func TestFinishTurnDeniesOpenApproval(t *testing.T) {
 	}
 }
 
-// bgSeq extracts the background SGR sequence from rendered output, or "".
-func bgSeq(s string) string {
-	i := strings.Index(s, "[48;")
-	if i < 0 {
-		return ""
-	}
-	j := strings.Index(s[i:], "m")
-	if j < 0 {
-		return ""
-	}
-	return s[i-1 : i+j+1]
-}
-
-// The prompt payload — the command or the path — must be painted on the panel
-// fill. A style without it (the bare diff/text styles) punches the terminal
-// background through the panel and reads as a highlight band across the prompt.
-func TestPermissionPayloadCarriesPanelFill(t *testing.T) {
-	chrome := styles.Chrome{Input: lipgloss.Color("235")}
-	ink := chrome.OverlayInk()
-	fill := bgSeq(ink.Gap.Render("x"))
-	if fill == "" {
-		t.Fatal("test needs a chrome with a panel fill set")
-	}
-	for _, tc := range []struct {
-		name string
-		got  string
-	}{
-		{"command", codeCommand(ink, &permissionPrompt{name: tools.Bash, command: "go test ./..."})},
-		{"path", codePath(ink, "src/a.go", false)},
-		{"path outside", codePath(ink, "/etc/passwd", true)},
-	} {
-		if !strings.Contains(tc.got, fill) {
-			t.Errorf("%s payload must carry the panel fill %q: %q", tc.name, fill, tc.got)
-		}
-	}
-
-	// The payload is ordinary row text: not dimmed, and the `$` marker is quieter
-	// than the command rather than brighter.
+// The payload is ordinary row text: not dimmed, and the `$` marker is quieter
+// than the command rather than brighter.
+func TestPermissionPayloadStyling(t *testing.T) {
+	ink := styles.PlainOverlayInk()
 	if got, want := codeCommand(ink, &permissionPrompt{command: "ls"}), ink.Hint.Render("$ ")+ink.Row.Render("ls"); got != want {
 		t.Errorf("command payload = %q, want %q", got, want)
 	}
@@ -952,7 +917,7 @@ func TestPermissionPayloadCarriesPanelFill(t *testing.T) {
 	}
 
 	// The key legend is a hint, not content.
-	m := &Model{term: term{width: 80, chrome: chrome}, panel: panel{perm: newPermissionPrompt("go test", tools.Bash, "")}}
+	m := &Model{term: term{width: 80}, panel: panel{perm: newPermissionPrompt("go test", tools.Bash, "")}}
 	m.panel.perm.setArgs(policy.Policy{}, bashArgs("go test"), t.TempDir())
 	out := m.renderPermission(80)
 	legend := ""

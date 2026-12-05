@@ -123,8 +123,8 @@ func (m *Message) streamingMarkdown(source string, width int) string {
 // widthBody wraps body to width and hard-wraps anything word wrap leaves over.
 // Words are never split when they fit, but a row wider than width is not an
 // option: Width() pads the whole block to the longest row, and the transcript
-// viewport (SoftWrap) wraps every row that overflows, so one long row doubles
-// the entire group with a blank display row under each of its lines.
+// wrapper wraps every row that overflows, so one long row doubles the entire
+// group with a blank display row under each of its lines.
 func widthBody(body string, width int) string {
 	if width <= 0 {
 		return body

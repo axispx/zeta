@@ -111,7 +111,6 @@ func TestCodexConnectDiscoversModels(t *testing.T) {
 		RefreshToken: "rt",
 		AccountID:    "acct-1",
 		ExpiresIn:    3600,
-		TokenType:    "bearer",
 	})
 
 	if gotAuth != "Bearer at" || gotAccount != "acct-1" {

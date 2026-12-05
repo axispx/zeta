@@ -24,8 +24,8 @@ func TestEstimateWithImages(t *testing.T) {
 // encoded length reported ~274k tokens for one screenshot, which tripped
 // auto-compaction and made the footer claim hundreds of percent of the window.
 func TestImageTokensIgnoreFileSize(t *testing.T) {
-	small := ai.Image{URL: pngDataURL(t, 1280, 800), MIME: "image/png"}
-	big := ai.Image{URL: small.URL + strings.Repeat("A", 4<<20), MIME: "image/png"}
+	small := ai.Image{URL: pngDataURL(t, 1280, 800)}
+	big := ai.Image{URL: small.URL + strings.Repeat("A", 4<<20)}
 	// Same header, wildly different length: the tail is beyond the header read.
 	if got, want := imageTokens(small), imageTokens(big); got != want {
 		t.Fatalf("token estimate tracked payload size: %d vs %d", got, want)
@@ -51,7 +51,7 @@ func TestImageTokens(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := imageTokens(ai.Image{URL: pngDataURL(t, tt.w, tt.h), MIME: "image/png"})
+			got := imageTokens(ai.Image{URL: pngDataURL(t, tt.w, tt.h)})
 			if got != tt.want {
 				t.Fatalf("imageTokens(%dx%d) = %d, want %d", tt.w, tt.h, got, tt.want)
 			}
@@ -512,10 +512,10 @@ func TestRunForcedPassesPrefixTools(t *testing.T) {
 	}
 	tools := []ai.Tool{{Name: "read", Description: "Read a file"}}
 	stub := &stubCompleter{text: "## Task\n- done"}
-	_, err := RunForced(context.Background(), stub, hist, Config{
+	_, err := Run(context.Background(), stub, hist, Config{
 		Keep:   estimateMsg(hist[1]) + 20,
 		Prefix: Prefix{Messages: []ai.Message{{Role: ai.RoleSystem, Text: "sys"}}, Tools: tools},
-	})
+	}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -550,9 +550,9 @@ func TestRunForcedCompacts(t *testing.T) {
 		{Role: ai.RoleUser, Text: "recent"},
 	}
 	stub := &stubCompleter{text: "## Task\n- done"}
-	res, err := RunForced(context.Background(), stub, hist, Config{
+	res, err := Run(context.Background(), stub, hist, Config{
 		Keep: estimateMsg(hist[2]) + 20,
-	})
+	}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -589,7 +589,7 @@ func TestRunForcedCompacts(t *testing.T) {
 func TestRunIfNeededSkipsWhenNotNeeded(t *testing.T) {
 	hist := []ai.Message{{Role: ai.RoleUser, Text: "hi"}}
 	stub := &stubCompleter{text: "should not run"}
-	res, err := RunIfNeeded(context.Background(), stub, hist, Config{ContextWindow: 100_000})
+	res, err := Run(context.Background(), stub, hist, Config{ContextWindow: 100_000}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -610,7 +610,7 @@ func TestRunForcedPropagatesCompleterError(t *testing.T) {
 		{Role: ai.RoleUser, Text: "tail"},
 	}
 	stub := &stubCompleter{err: errors.New("boom")}
-	_, err := RunForced(context.Background(), stub, hist, Config{Keep: 10})
+	_, err := Run(context.Background(), stub, hist, Config{Keep: 10}, true)
 	if err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("err=%v", err)
 	}
@@ -622,7 +622,7 @@ func TestRunForcedEmptySummary(t *testing.T) {
 		{Role: ai.RoleUser, Text: "tail"},
 	}
 	stub := &stubCompleter{text: "   "}
-	_, err := RunForced(context.Background(), stub, hist, Config{Keep: 10})
+	_, err := Run(context.Background(), stub, hist, Config{Keep: 10}, true)
 	if err == nil || !strings.Contains(err.Error(), "empty summary") {
 		t.Fatalf("err=%v", err)
 	}
@@ -632,7 +632,7 @@ func TestRunForcedNothingToCompact(t *testing.T) {
 	// everything fits in keep budget
 	hist := []ai.Message{{Role: ai.RoleUser, Text: "tiny"}}
 	stub := &stubCompleter{text: "sum"}
-	res, err := RunForced(context.Background(), stub, hist, Config{Keep: 100_000})
+	res, err := Run(context.Background(), stub, hist, Config{Keep: 100_000}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -648,9 +648,9 @@ func TestRunForcedMergesPreviousSummary(t *testing.T) {
 	tail := ai.Message{Role: ai.RoleUser, Text: "now"}
 	hist := []ai.Message{cp, mid, tail}
 	stub := &stubCompleter{text: "## Task\n- new goal"}
-	res, err := RunForced(context.Background(), stub, hist, Config{
+	res, err := Run(context.Background(), stub, hist, Config{
 		Keep: estimateMsg(tail) + 5,
-	})
+	}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -718,7 +718,7 @@ func TestRunChunksHeadPastWindow(t *testing.T) {
 		t.Fatalf("setup: history %d fits the window", Estimate(hist))
 	}
 	stub := &seqCompleter{texts: []string{"## Task\n- go"}}
-	res, err := RunIfNeeded(context.Background(), stub, hist, overshootCfg)
+	res, err := Run(context.Background(), stub, hist, overshootCfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -765,7 +765,7 @@ func TestRunChunksHeadPastWindow(t *testing.T) {
 func TestRunChunksAcrossPasses(t *testing.T) {
 	hist := longTurn(45) // ~58k tokens
 	stub := &seqCompleter{texts: []string{"## Task\n- first", "## Task\n- second", "## Task\n- third"}}
-	res, err := RunIfNeeded(context.Background(), stub, hist, overshootCfg)
+	res, err := Run(context.Background(), stub, hist, overshootCfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -796,7 +796,7 @@ func TestRunFailsWhenFirstMessageExceedsWindow(t *testing.T) {
 		{Role: ai.RoleUser, Text: "recent"},
 	}
 	stub := &seqCompleter{texts: []string{"x"}}
-	_, err := RunIfNeeded(context.Background(), stub, hist, overshootCfg)
+	_, err := Run(context.Background(), stub, hist, overshootCfg, false)
 	if err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Fatalf("err=%v", err)
 	}
