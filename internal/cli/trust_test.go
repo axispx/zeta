@@ -2,11 +2,13 @@ package cli
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/axispx/zeta/internal/term"
 	"github.com/axispx/zeta/internal/workspace"
 )
 
@@ -155,5 +157,36 @@ func TestEnsureTrustedPersistError(t *testing.T) {
 	err := ensureTrusted(strings.NewReader("y\n"), &strings.Builder{})
 	if err == nil || errors.Is(err, ErrTrustDeclined) {
 		t.Fatalf("want persist error, got %v", err)
+	}
+}
+
+func TestEnsureTrustedEmitsOSC7501(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("ZETA_HOME", home)
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	var reports []term.Status
+	old := writeTrustStatus
+	writeTrustStatus = func(_ io.Writer, s term.Status) error {
+		reports = append(reports, s)
+		return nil
+	}
+	t.Cleanup(func() { writeTrustStatus = old })
+
+	if err := ensureTrusted(strings.NewReader("n\n"), &strings.Builder{}); !errors.Is(err, ErrTrustDeclined) {
+		t.Fatalf("got %v, want ErrTrustDeclined", err)
+	}
+	if len(reports) != 2 {
+		t.Fatalf("reports = %+v, want 2 (blocked + clear)", reports)
+	}
+	if reports[0].State != term.StateBlocked || reports[0].Kind != term.KindPermission || reports[0].App != "zeta" {
+		t.Fatalf("first report = %+v", reports[0])
+	}
+	if !strings.HasPrefix(reports[0].Msg, "Trust folder ") {
+		t.Fatalf("first report msg = %q", reports[0].Msg)
+	}
+	if reports[1] != term.ClearStatus("") {
+		t.Fatalf("second report = %+v, want clear", reports[1])
 	}
 }

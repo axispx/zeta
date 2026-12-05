@@ -182,12 +182,18 @@ func (m *Model) handleCompactDone(msg compactDoneMsg) tea.Cmd {
 	switch {
 	case msg.err == nil && msg.result.Compacted:
 		m.applyCompactResult(msg.result)
+		if msg.kind == compactManual {
+			m.markStatusDone(compactDividerText)
+		}
 	case msg.err == nil && msg.kind == compactManual:
 		m.noteSystem(compactNothingText)
+		m.clearStatusOutcome()
 	case errors.Is(msg.err, context.Canceled) && msg.kind == compactManual:
 		m.noteSystem(compactCancelledText)
+		m.clearStatusOutcome()
 	case msg.err != nil && msg.kind == compactManual:
 		m.noteError(msg.err.Error())
+		m.markStatusError(msg.err.Error())
 	case msg.err != nil && msg.kind != compactManual && !errors.Is(msg.err, context.Canceled):
 		// Don't block the user turn — continue with full history.
 		m.noteSystem(compactAutoFailText)
@@ -199,6 +205,7 @@ func (m *Model) handleCompactDone(msg compactDoneMsg) tea.Cmd {
 			m.turn.restoreCarried(&m.queue)
 			m.restoreQueuedIntoComposer()
 			m.noteSystem(turnCancelledText)
+			m.clearStatusOutcome()
 			return nil
 		}
 		// A compaction that freed nothing will free nothing next round either:

@@ -389,6 +389,9 @@ func (m *Model) handleTurnDone() tea.Cmd {
 	if cmd := m.sendQueued(); cmd != nil {
 		return cmd
 	}
+	if !m.statusIsError() {
+		m.markStatusDone(lastTurnDoneMsg(m.transcript.messages))
+	}
 	m.refreshTranscript()
 	return nil
 }

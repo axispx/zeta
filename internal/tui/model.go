@@ -70,6 +70,7 @@ type term struct {
 	height int
 	ready  bool          // first WindowSizeMsg seen; layout is meaningless before
 	chrome styles.Chrome // panels/ink derived from the terminal background
+	status termStatus    // OSC 7501 program status tracking
 }
 
 // exit is why the process is winding down, if it is. quitting gates rendering
@@ -192,11 +193,26 @@ func (m *Model) applyPanels(termBg color.Color, dark bool) {
 
 // Init implements tea.Model.
 func (m *Model) Init() tea.Cmd {
-	return tea.Batch(textarea.Blink, tea.RequestBackgroundColor, checkUpdateCmd(), refreshModelsCmd(m.session.Cfg.Clone()))
+	return tea.Batch(
+		textarea.Blink,
+		tea.RequestBackgroundColor,
+		m.initTerminalStatus(),
+		checkUpdateCmd(),
+		refreshModelsCmd(m.session.Cfg.Clone()),
+	)
 }
 
 // Update implements tea.Model.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if _, ok := msg.(tea.RawMsg); ok {
+		return m, nil
+	}
+	m.prepareTerminalStatus(msg)
+	cmd := m.update(msg)
+	return m, m.finishTerminalStatus(cmd)
+}
+
+func (m *Model) update(msg tea.Msg) tea.Cmd {
 	var (
 		taCmd tea.Cmd
 		vpCmd tea.Cmd
@@ -206,115 +222,115 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.BackgroundColorMsg:
 		m.applyPanels(msg, msg.IsDark())
 		m.refreshTranscript()
-		return m, nil
+		return nil
 
 	case tea.FocusMsg:
 		m.session.RefreshWorkspace()
 		if m.config.active {
-			return m, nil
+			return nil
 		}
-		return m, m.composer.textarea.Focus()
+		return m.composer.textarea.Focus()
 
 	case tea.BlurMsg:
 		// Pointer/focus left the terminal mid-drag → finish like mouse-up.
 		cmd := m.finishSelectionDrag()
 		m.composer.textarea.Blur()
-		return m, cmd
+		return cmd
 
 	case copyFlashMsg:
 		if msg.gen == m.selection.copyFlashGen {
 			m.selection.copyFlash = false
 		}
-		return m, nil
+		return nil
 
 	case tea.WindowSizeMsg:
 		m.term.width = msg.Width
 		m.term.height = msg.Height
 		m.term.ready = true
 		m.refreshTranscript()
-		return m, nil
+		return nil
 
 	case sessionTitleMsg:
 		m.session.TitlePending = false
 		if msg.err == nil {
 			_ = m.session.ApplyTitle(msg.name)
 		}
-		return m, nil
+		return nil
 
 	case compactDoneMsg:
-		return m, m.handleCompactDone(msg)
+		return m.handleCompactDone(msg)
 
 	case updateAvailableMsg:
 		m.handleUpdateAvailable(msg)
-		return m, nil
+		return nil
 
 	case authRetryResultMsg:
-		return m, m.handleAuthRetryResult(msg)
+		return m.handleAuthRetryResult(msg)
 
 	case fastTiersMsg:
 		m.handleFastTiers(msg)
-		return m, nil
+		return nil
 
 	case planUsageMsg:
 		m.handlePlanUsage(msg)
-		return m, nil
+		return nil
 
 	case fileListMsg:
 		m.applyFileListMsg(msg)
-		return m, nil
+		return nil
 
 	case spinner.TickMsg:
 		if !m.busy() {
-			return m, nil
+			return nil
 		}
 		var cmd tea.Cmd
 		m.spinner, cmd = m.spinner.Update(msg)
-		return m, cmd
+		return cmd
 
 	case streamPaintMsg:
 		m.handleStreamPaint(msg)
-		return m, nil
+		return nil
 
 	case modelsRefreshedMsg:
 		m.handleModelsRefreshed(msg)
-		return m, nil
+		return nil
 
 	default:
 		if cmd, ok := m.dispatchTurnMsg(msg); ok {
-			return m, cmd
+			return cmd
 		}
 	}
 
 	switch msg := msg.(type) {
 	case tea.MouseClickMsg:
 		if m.handleJumpClick(msg) {
-			return m, nil
+			return nil
 		}
 		if cmd, ok := m.handlePanelClick(msg); ok {
 			m.selection.sel.clear()
-			return m, cmd
+			return cmd
 		}
 		if cmd, ok := m.handleSelectionMouse(msg); ok {
-			return m, cmd
+			return cmd
 		}
 
 	case tea.MouseMotionMsg:
 		if cmd, ok := m.handleSelectionMouse(msg); ok {
-			return m, cmd
+			return cmd
 		}
 		if m.handlePanelMotion(msg) {
-			return m, nil
+			return nil
 		}
 
 	case tea.MouseReleaseMsg:
 		if cmd, ok := m.handleSelectionMouse(msg); ok {
-			return m, cmd
+			return cmd
 		}
 
 	case tea.MouseWheelMsg:
 		if m.transcript.rejectEdgeScroll(msg) { // trackpad momentum past top/bottom
 			m.handleSelectionMouse(msg) // still cancel drag
-			return m, nil
+			return nil
 		}
 		m.handleSelectionMouse(msg) // cancel drag; fall through to viewport scroll
 
@@ -324,24 +340,24 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// Path attach only; plain text falls through to the textarea.
 		if m.handleBracketPaste(msg.Content) {
-			return m, nil
+			return nil
 		}
 
 	case tea.KeyPressMsg:
 		switch {
 		case msg.String() == "ctrl+c":
-			return m, m.handleCtrlC()
+			return m.handleCtrlC()
 		case m.config.active:
 			cmd, _ := m.updateConfigDialog(msg)
-			return m, cmd
+			return cmd
 		case m.picker.active:
-			return m, m.handlePickerKey(msg)
+			return m.handlePickerKey(msg)
 		default:
 			if cmd, ok := m.handlePanelKey(msg); ok {
-				return m, cmd
+				return cmd
 			}
 			if cmd, ok := m.handleOverlayKey(msg); ok {
-				return m, cmd
+				return cmd
 			}
 		}
 		// Priority: esc → compact block → shift+tab →
@@ -351,51 +367,51 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case msg.String() == "esc" || msg.Code == tea.KeyEscape:
 			if m.selection.sel.has() {
 				m.selection.sel.clear()
-				return m, nil
+				return nil
 			}
 			if m.jumpVisible() {
 				m.jumpToBottom()
-				return m, nil
+				return nil
 			}
 			// Pending steers interrupt the turn and go out now; otherwise
 			// Esc cancels and anything waiting returns to the composer.
 			if m.turn.current != nil && m.turn.current.steers.len() > 0 {
-				return m, m.interruptWithSteers()
+				return m.interruptWithSteers()
 			}
 			m.tryInterrupt()
-			return m, nil
+			return nil
 		case m.exclusiveJob():
 			// Block input while compact / self-update runs.
-			return m, nil
+			return nil
 		case msg.String() == "tab" && m.turn.current != nil && !m.composerIsEmpty():
-			return m, m.queueInput()
+			return m.queueInput()
 		case msg.String() == "alt+up" && m.queue.hasState():
 			m.recallQueued()
-			return m, nil
+			return nil
 		case msg.String() == "alt+down" && m.queue.recalled != nil:
 			m.recallNewerQueued()
-			return m, nil
+			return nil
 		case isPasteKey(msg):
 			if !m.inputBlocked() {
 				m.handleClipboardPaste()
-				return m, nil
+				return nil
 			}
 		}
 		if m.handlePromptHistoryKey(msg) {
-			return m, nil
+			return nil
 		}
 		// Plain Enter only. Never steal shift/alt/ctrl+enter (newlines).
 		if msg.Code == tea.KeyEnter && msg.Mod == 0 {
-			return m, m.submitInput()
+			return m.submitInput()
 		}
 	}
 
 	if m.config.active {
 		if cmd, handled := m.updateConfigDialog(msg); handled {
-			return m, cmd
+			return cmd
 		}
 		// Unhandled (e.g. already consumed above): keep modal closed to outer chrome.
-		return m, nil
+		return nil
 	}
 
 	prevH := m.composer.textarea.Height()
@@ -413,5 +429,5 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	ovCmd := m.syncOverlay()
 	m.transcript.viewport, vpCmd = m.transcript.viewport.Update(msg)
-	return m, tea.Batch(taCmd, vpCmd, ovCmd)
+	return tea.Batch(taCmd, vpCmd, ovCmd)
 }

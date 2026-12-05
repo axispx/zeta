@@ -47,6 +47,7 @@ internal/rg/         shared ripgrep invoke (tools + @ file list)
 internal/paths/      ZETA_HOME
 internal/image/      path normalize, sniff, data: URLs, clipboard (temp only)
 internal/styles/     lipgloss tokens + banner
+internal/term/       terminal protocol helpers (OSC 7501 program status)
 internal/version/    link-time Version string
 internal/update/     self-update from GitHub Releases (/update)
 ```

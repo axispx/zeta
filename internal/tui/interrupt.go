@@ -26,11 +26,13 @@ func (m *Model) tryInterrupt() bool {
 		return true
 	case m.session.Compacting:
 		m.cancelCompact()
+		m.clearStatusOutcome()
 		return true
 	case m.session.AuthRetrying:
 		// Recover cmd still completes; result handler installs creds, no restart.
 		// No model/tool work happened — put the prompt back if the composer is free.
 		m.cancelAuthRetry()
+		m.clearStatusOutcome()
 		if !m.restoreUnstartedPrompt() {
 			m.noteSystem(turnCancelledText)
 		}
@@ -40,6 +42,7 @@ func (m *Model) tryInterrupt() bool {
 		unstarted := m.session.CanReplay()
 		m.steersToQueue()
 		m.finishTurn()
+		m.clearStatusOutcome()
 		if unstarted && m.restoreUnstartedPrompt() {
 			return true
 		}

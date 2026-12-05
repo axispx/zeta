@@ -104,6 +104,7 @@ func (m *Model) surfaceTurnErr(err error) tea.Cmd {
 	errMsg := Message{Role: RoleError, Text: err.Error()}
 	m.transcript.messages = append(m.transcript.messages, errMsg)
 	m.persist(session.Record{Role: session.RoleError, Text: errMsg.Text})
+	m.markStatusError(err.Error())
 	m.refreshTranscript()
 	return nil
 }

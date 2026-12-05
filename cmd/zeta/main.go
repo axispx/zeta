@@ -14,6 +14,7 @@ import (
 	"github.com/axispx/zeta/internal/cli"
 	"github.com/axispx/zeta/internal/config"
 	"github.com/axispx/zeta/internal/policy"
+	"github.com/axispx/zeta/internal/term"
 	"github.com/axispx/zeta/internal/tui"
 	"github.com/axispx/zeta/internal/update"
 	"github.com/axispx/zeta/internal/version"
@@ -78,6 +79,7 @@ func main() {
 	p := tea.NewProgram(model)
 	final, err := p.Run()
 	if err != nil {
+		_ = term.WriteStatusTTY(os.Stdout, term.ClearStatus(""))
 		fmt.Fprintf(os.Stderr, "tui: %v\n", err)
 		os.Exit(1)
 	}
@@ -86,10 +88,20 @@ func main() {
 		// /update: the TUI is gone, so apply the release here in the CLI and
 		// hand the terminal back to a fresh zeta.
 		if err := runUpdate(os.Stdout); err != nil {
+			_ = term.WriteStatusTTY(os.Stdout, term.Status{
+				State: term.StateError,
+				App:   "zeta",
+				Msg:   "update failed: " + err.Error(),
+			})
 			fmt.Fprintf(os.Stderr, "update: %v\n", err)
 			os.Exit(1)
 		}
 		if err := relaunch(); err != nil {
+			_ = term.WriteStatusTTY(os.Stdout, term.Status{
+				State: term.StateError,
+				App:   "zeta",
+				Msg:   "restart failed: " + err.Error(),
+			})
 			fmt.Fprintf(os.Stderr, "restart zeta: %v\n", err)
 			os.Exit(1)
 		}
@@ -105,6 +117,7 @@ func main() {
 // builds have no release to download, so they get a synthetic update: the same
 // close → update → restart handoff minus the network.
 func runUpdate(w io.Writer) error {
+	_ = term.WriteStatusTTY(w, term.Status{State: term.StateWorking, App: "zeta", Msg: "Updating zeta"})
 	fmt.Fprintln(w, "Updating zeta…")
 	if update.IsDev(version.Version) {
 		fmt.Fprintln(w, "Dev build: synthetic update (no release download)")

@@ -63,3 +63,5 @@ panel `Esc` cancels as usual.
 If `Shift+Enter` is remapped (common in iTerm), remove that binding or use `Ctrl+J` / `Alt+Enter` for newlines.
 
 **Copy:** drag in the transcript to select; releasing the mouse copies to the clipboard. Leaving the terminal mid-drag counts as release.
+
+**Program status (OSC 7501):** Zeta reports its live state (`idle`, `working`, `blocked` with `permission`/`question`/`auth`, `done`, `error`, and `clear` on exit) via [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status) (`app=zeta`), so supporting terminals and multiplexers can show tab indicators, spinners, or attention badges without scraping the screen. Focusing the terminal or interacting after a finished turn clears `done`/`error` back to `idle`.

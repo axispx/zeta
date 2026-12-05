@@ -9,8 +9,13 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/axispx/zeta/internal/term"
 	"github.com/axispx/zeta/internal/workspace"
 )
+
+// writeTrustStatus reports OSC 7501 status for the folder trust prompt when
+// writing to an interactive terminal. Overridden in tests.
+var writeTrustStatus = term.WriteStatusTTY
 
 // ErrTrustDeclined is returned when the user declines folder trust (or input is non-interactive).
 var ErrTrustDeclined = errors.New("folder not trusted")
@@ -59,6 +64,16 @@ func ensureTrusted(in io.Reader, out io.Writer) error {
 	fmt.Fprintln(out, "higher risk of prompt injection via project files (for example AGENTS.md).")
 	fmt.Fprintln(out)
 	fmt.Fprint(out, "Trust this folder? [y/N] ")
+
+	_ = writeTrustStatus(out, term.Status{
+		State: term.StateBlocked,
+		Kind:  term.KindPermission,
+		App:   "zeta",
+		Msg:   "Trust folder " + workspace.DisplayPath(target) + "?",
+	})
+	defer func() {
+		_ = writeTrustStatus(out, term.ClearStatus(""))
+	}()
 
 	line, err := readLine(in)
 	if err != nil {

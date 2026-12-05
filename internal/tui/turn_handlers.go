@@ -300,6 +300,7 @@ func (m *Model) submitAfter(lead []queuedPrompt, text string, imgs []image.Ref) 
 	}
 	if err := m.session.EnsureFreshClient(context.Background()); err != nil {
 		m.noteError(err.Error())
+		m.markStatusError(err.Error())
 		return nil
 	}
 	m.session.AuthRetried = false

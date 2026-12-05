@@ -358,6 +358,7 @@ func (m *Model) applySession(sess *session.Session, recs []session.Record, err e
 	m.clearPanel()
 	m.clearQueue()
 	m.closeOverlay()
+	m.clearStatusOutcome()
 	m.session.Grants = &permission.Session{}
 	m.transcript.invalidate()
 	m.refreshTranscript()
