@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"math"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -25,12 +26,13 @@ const (
 	// changesMinTermW is the narrowest terminal that still fits the chat beside
 	// the panel. Below it the panel replaces the chat while open.
 	changesMinTermW = 110
-	// The panel's share of a wide terminal, with bounds.
-	changesMinW   = 50
-	changesMaxW   = 110
-	changesChatW  = 60 // the chat keeps at least this much
-	changesGitFor = 10 * time.Second
-	changesWheel  = 3 // rows per wheel notch over the diff
+	// The panel's share of a wide terminal, with resize bounds and keyboard step.
+	changesDefaultShare = 0.40
+	changesMinShare     = 0.25
+	changesMaxShare     = 0.50
+	changesResizeStep   = 0.05
+	changesGitFor       = 10 * time.Second
+	changesWheel        = 3 // rows per wheel notch over the diff
 )
 
 type changesPanel struct {
@@ -38,6 +40,10 @@ type changesPanel struct {
 	focused bool // keys go to the panel instead of the composer
 	loaded  bool // a file listing has arrived
 	err     string
+
+	widthShare       float64 // share of terminal width (0 = default), clamped to [25%, 50%]
+	resizing         bool    // dragging the left border to resize
+	resizeGrabOffset int     // pointer offset from the border column at drag start
 
 	repo         *gitdiff.Repo
 	files        []gitdiff.File
@@ -85,6 +91,23 @@ type changesDiffMsg struct {
 	err  error
 }
 
+func clampChangesShare(share float64) float64 {
+	return max(min(share, changesMaxShare), changesMinShare)
+}
+
+func (c *changesPanel) share() float64 {
+	if c.widthShare == 0 {
+		return changesDefaultShare
+	}
+	return clampChangesShare(c.widthShare)
+}
+
+// changesWidthBounds returns the panel's [min, max] column count for a
+// side-by-side terminal of width termW: at least 25% and at most 50%.
+func changesWidthBounds(termW int) (minW, maxW int) {
+	return (termW + 3) / 4, termW / 2
+}
+
 // changesFullscreen reports the narrow-terminal mode, where the open panel
 // replaces the chat.
 func (m *Model) changesFullscreen() bool {
@@ -92,7 +115,7 @@ func (m *Model) changesFullscreen() bool {
 }
 
 // changesWidth is the panel's column count: the whole terminal when it is
-// fullscreen, otherwise a share of it, 0 when closed.
+// fullscreen, otherwise its share of it (25%–50%), 0 when closed.
 func (m *Model) changesWidth() int {
 	switch {
 	case !m.changes.open:
@@ -100,8 +123,35 @@ func (m *Model) changesWidth() int {
 	case m.changesFullscreen():
 		return m.term.width
 	}
-	w := m.term.width * 2 / 5
-	return max(min(w, changesMaxW, m.term.width-changesChatW), changesMinW)
+	minW, maxW := changesWidthBounds(m.term.width)
+	w := int(math.Round(float64(m.term.width) * m.changes.share()))
+	return max(min(w, maxW), minW)
+}
+
+// setChangesShare updates the panel's width share (clamped to 25%–50%) and
+// re-lays out when the rendered column count changes.
+func (m *Model) setChangesShare(share float64) {
+	prev := m.changesWidth()
+	m.changes.widthShare = clampChangesShare(share)
+	if m.changesWidth() != prev {
+		m.relayoutForChanges()
+	}
+}
+
+// resizeChangesBy adjusts the panel's share by delta. No-op in fullscreen mode.
+func (m *Model) resizeChangesBy(delta float64) {
+	if !m.changes.open || m.changesFullscreen() {
+		return
+	}
+	m.setChangesShare(m.changes.share() + delta)
+}
+
+// resizeChangesTo resizes the panel to targetW columns (clamped to 25%–50%).
+func (m *Model) resizeChangesTo(targetW int) {
+	if !m.changes.open || m.changesFullscreen() || m.term.width <= 0 {
+		return
+	}
+	m.setChangesShare(float64(targetW) / float64(m.term.width))
 }
 
 // mainW is the width left for the chat: transcript, input and footer.
@@ -161,7 +211,7 @@ func (m *Model) closeChanges() tea.Cmd {
 		c.diffCancel()
 		c.diffCancel = nil
 	}
-	c.open, c.focused = false, false
+	c.open, c.focused, c.resizing = false, false, false
 	c.drag.clear()
 	m.relayoutForChanges()
 	return m.syncComposerFocus()
@@ -390,6 +440,10 @@ func (m *Model) handleChangesKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.selectChangesFile(c.sel - 1)
 	case "down", "j", "ctrl+n":
 		return m.selectChangesFile(c.sel + 1)
+	case "left", "h", "+", "=":
+		m.resizeChangesBy(changesResizeStep)
+	case "right", "l", "-":
+		m.resizeChangesBy(-changesResizeStep)
 	case "pgup", "b":
 		c.vp.PageUp()
 	case "pgdown", "space", "f":
@@ -422,19 +476,36 @@ func (m *Model) overChanges(x int) bool {
 	return m.changes.open && (m.changesFullscreen() || x >= m.mainW())
 }
 
+// overChangesDivider reports whether x is on the panel's resizable left border
+// (with one cell of slack on each side, both blank margins).
+func (m *Model) overChangesDivider(x int) bool {
+	if !m.changes.open || m.changesFullscreen() {
+		return false
+	}
+	edge := m.mainW()
+	return x >= edge-1 && x <= edge+1
+}
+
 // changesMouseBlocked reports whether a modal dialog or prompt owns the screen,
 // so mouse events must not pass through to the changes panel underneath.
 func (m *Model) changesMouseBlocked() bool {
 	return m.picker.active || m.config.active || m.inputBlocked()
 }
 
-// handleChangesClick focuses the panel on a click inside it and selects the
-// file row under the pointer. A click on the chat takes focus back (and still
-// reaches the chat).
+// handleChangesClick starts a border resize drag on the divider, focuses the
+// panel on a click inside it and selects the file row under the pointer. A
+// click on the chat takes focus back (and still reaches the chat).
 func (m *Model) handleChangesClick(msg tea.MouseClickMsg) (tea.Cmd, bool) {
 	c := &m.changes
 	if !c.open || msg.Button != tea.MouseLeft || m.changesMouseBlocked() {
 		return nil, false
+	}
+	if m.overChangesDivider(msg.X) {
+		c.resizing = true
+		c.resizeGrabOffset = msg.X - m.mainW()
+		m.selection.sel.clear()
+		c.drag.clear()
+		return nil, true
 	}
 	if !m.overChanges(msg.X) {
 		if c.focused {
@@ -483,10 +554,18 @@ func (m *Model) changesDiffPos(x, y int, clamp bool) (selPos, bool) {
 	return selPos{line: c.vp.YOffset() + row, col: max(col, c.gutterW)}, true
 }
 
-// handleChangesMotion extends a drag in the diff, scrolling when the pointer
-// leaves it above or below.
+// handleChangesMotion continues a border resize drag or extends a drag in the
+// diff, scrolling when the pointer leaves it above or below.
 func (m *Model) handleChangesMotion(msg tea.MouseMotionMsg) bool {
 	c := &m.changes
+	if c.resizing {
+		if m.changesMouseBlocked() || m.changesFullscreen() {
+			c.resizing = false
+			return false
+		}
+		m.resizeChangesTo(m.term.width - (msg.X - c.resizeGrabOffset))
+		return true
+	}
 	if !c.drag.dragging {
 		return false
 	}
@@ -507,7 +586,17 @@ func (m *Model) handleChangesMotion(msg tea.MouseMotionMsg) bool {
 // because motion events can be sparse.
 func (m *Model) handleChangesRelease(msg tea.MouseReleaseMsg) (tea.Cmd, bool) {
 	c := &m.changes
-	if msg.Button != tea.MouseLeft || !c.drag.dragging {
+	if msg.Button != tea.MouseLeft {
+		return nil, false
+	}
+	if c.resizing {
+		if !m.changesMouseBlocked() && !m.changesFullscreen() && !m.outsideTerminal(msg.X, msg.Y) {
+			m.resizeChangesTo(m.term.width - (msg.X - c.resizeGrabOffset))
+		}
+		c.resizing = false
+		return nil, true
+	}
+	if !c.drag.dragging {
 		return nil, false
 	}
 	if !m.outsideTerminal(msg.X, msg.Y) {
@@ -522,6 +611,7 @@ func (m *Model) handleChangesRelease(msg tea.MouseReleaseMsg) (tea.Cmd, bool) {
 // click that never moved selects nothing.
 func (m *Model) finishChangesDrag() tea.Cmd {
 	c := &m.changes
+	c.resizing = false
 	if !c.drag.dragging {
 		return nil
 	}

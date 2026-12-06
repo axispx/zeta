@@ -106,12 +106,16 @@ func (m *Model) renderChanges(width, height int, border bool) string {
 	}
 	lines = lines[:height]
 
-	// The left edge is the only focus cue: normal weight while the panel has the
-	// keys, dim while the chat (or a prompt) does.
+	// The left edge is the focus and resize cue: heavy while dragging the
+	// border, normal weight while the panel has the keys, dim while the chat
+	// (or a prompt) does.
 	prefix := "  "
 	if border {
 		edge := "│"
-		if !m.changesActive() {
+		switch {
+		case c.resizing:
+			edge = lipgloss.NewStyle().Bold(true).Render("┃")
+		case !m.changesActive():
 			edge = lipgloss.NewStyle().Foreground(styles.Dim).Render(edge)
 		}
 		prefix = edge + " "

@@ -24,6 +24,10 @@ func keyPress(s string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: tea.KeyTab}
 	case "ctrl+l":
 		return tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl}
+	case "left":
+		return tea.KeyPressMsg{Code: tea.KeyLeft}
+	case "right":
+		return tea.KeyPressMsg{Code: tea.KeyRight}
 	}
 	r := []rune(s)[0]
 	return tea.KeyPressMsg{Code: r, Text: s}
@@ -57,9 +61,11 @@ func TestChangesWidths(t *testing.T) {
 		wantMain       int
 		wantFullscreen bool
 	}{
+		{400, 160, 240, false},
 		{200, 80, 120, false},
-		{120, 50, 70, false},
-		{110, 50, 60, false},
+		{160, 64, 96, false},
+		{120, 48, 72, false},
+		{110, 44, 66, false},
 		{109, 109, 109, true},
 		{80, 80, 80, true},
 	} {
@@ -79,11 +85,36 @@ func TestChangesWidths(t *testing.T) {
 			t.Errorf("term %d: closed panel still takes width", tc.termW)
 		}
 	}
-	// The chat keeps its column even on a huge terminal.
-	m := changesModel(400, 30)
-	m.changes.open = true
-	if m.changesWidth() != changesMaxW {
-		t.Errorf("panel on 400 cols = %d, want cap %d", m.changesWidth(), changesMaxW)
+
+	// Minimum (25%) and maximum (50%) bounds hold across odd and wide widths.
+	for _, tc := range []struct {
+		termW   int
+		wantMin int
+		wantMax int
+	}{
+		{110, 28, 55},
+		{111, 28, 55},
+		{120, 30, 60},
+		{160, 40, 80},
+		{200, 50, 100},
+		{400, 100, 200},
+	} {
+		m := changesModel(tc.termW, 30)
+		m.changes.open = true
+		m.changes.widthShare = 0.01 // below 25%
+		if got := m.changesWidth(); got != tc.wantMin {
+			t.Errorf("term %d min: panel = %d, want %d", tc.termW, got, tc.wantMin)
+		}
+		if float64(m.changesWidth())/float64(tc.termW) < 0.25 {
+			t.Errorf("term %d min: %d is below 25%%", tc.termW, m.changesWidth())
+		}
+		m.changes.widthShare = 0.99 // above 50%
+		if got := m.changesWidth(); got != tc.wantMax {
+			t.Errorf("term %d max: panel = %d, want %d", tc.termW, got, tc.wantMax)
+		}
+		if float64(m.changesWidth())/float64(tc.termW) > 0.50 {
+			t.Errorf("term %d max: %d exceeds 50%%", tc.termW, m.changesWidth())
+		}
 	}
 }
 
@@ -1087,5 +1118,183 @@ func TestChangesWheelOverFileListScrollsFiles(t *testing.T) {
 	}
 	if m.changes.vp.YOffset() != 0 {
 		t.Fatalf("diff scrolled to %d when wheeling over file list", m.changes.vp.YOffset())
+	}
+}
+
+func TestChangesKeyboardResizeBounds(t *testing.T) {
+	m := dragModel(t, "@@ -1 +1 @@\n "+strings.Repeat("x", 100)+"\n")
+	if got := m.changesWidth(); got != 64 { // 40% of 160
+		t.Fatalf("initial width = %d, want 64", got)
+	}
+
+	// Widen with left, h, +, = up to 50% (80 cols), then stay clamped.
+	m.handleChangesRoute(keyPress("left"))
+	if got := m.changesWidth(); got != 72 { // 45%
+		t.Fatalf("after left: width = %d, want 72", got)
+	}
+	if m.transcript.contentW != 160-72 {
+		t.Errorf("transcript contentW = %d, want %d", m.transcript.contentW, 160-72)
+	}
+	if m.changes.rowsW != 70 {
+		t.Errorf("diff rowsW = %d, want 70", m.changes.rowsW)
+	}
+	m.handleChangesRoute(keyPress("h"))
+	if got := m.changesWidth(); got != 80 { // 50%
+		t.Fatalf("after h: width = %d, want 80", got)
+	}
+	m.handleChangesRoute(keyPress("+"))
+	m.handleChangesRoute(keyPress("="))
+	if got := m.changesWidth(); got != 80 { // clamped at 50%
+		t.Fatalf("past 50%%: width = %d, want 80", got)
+	}
+
+	// Narrow with right, l, - down to 25% (40 cols), then stay clamped.
+	for _, k := range []string{"right", "l", "-", "right", "l"} {
+		m.handleChangesRoute(keyPress(k))
+	}
+	if got := m.changesWidth(); got != 40 { // 25%
+		t.Fatalf("at min: width = %d, want 40", got)
+	}
+	m.handleChangesRoute(keyPress("-"))
+	m.handleChangesRoute(keyPress("right"))
+	if got := m.changesWidth(); got != 40 { // clamped at 25%
+		t.Fatalf("past 25%%: width = %d, want 40", got)
+	}
+	if m.transcript.contentW != 160-40 {
+		t.Errorf("transcript contentW = %d, want %d", m.transcript.contentW, 120)
+	}
+
+	// The chosen share persists across terminal resize and close/reopen.
+	m.Update(tea.WindowSizeMsg{Width: 200, Height: 40})
+	if got := m.changesWidth(); got != 50 { // 25% of 200
+		t.Fatalf("after window resize to 200: width = %d, want 50", got)
+	}
+	m.closeChanges()
+	m.openChanges()
+	if got := m.changesWidth(); got != 50 {
+		t.Fatalf("after reopen: width = %d, want 50", got)
+	}
+}
+
+func TestChangesKeyboardResizeNoopInFullscreen(t *testing.T) {
+	m := changesModel(160, 40)
+	m.layout()
+	openChanges(m)
+	m.handleChangesRoute(keyPress("left")) // 45%
+
+	m.Update(tea.WindowSizeMsg{Width: 90, Height: 40}) // fullscreen
+	m.handleChangesRoute(keyPress("right"))
+	m.handleChangesRoute(keyPress("right"))
+	m.Update(tea.WindowSizeMsg{Width: 200, Height: 40}) // back to split
+	if got := m.changesWidth(); got != 90 {             // still 45% of 200
+		t.Fatalf("width after fullscreen keys = %d, want 90 (45%%)", got)
+	}
+}
+
+func TestChangesMouseDragResize(t *testing.T) {
+	m := dragModel(t, dragDiff)
+	m.setChangesFocus(false) // unfocused: dragging divider must not steal composer focus
+	edge := m.mainW()        // 96 on 160-col terminal
+
+	// Grab the divider on the exact border cell and drag left past 50%.
+	if _, ok := m.handleChangesClick(tea.MouseClickMsg{X: edge, Y: 10, Button: tea.MouseLeft}); !ok {
+		t.Fatal("divider click not claimed")
+	}
+	if !m.changes.resizing {
+		t.Fatal("expected resizing state")
+	}
+	if m.changes.focused {
+		t.Error("divider drag stole focus from composer")
+	}
+
+	// Active resize renders the heavy border without changing row widths.
+	panel := ansi.Strip(m.renderChanges(m.changesWidth(), 40, true))
+	if !strings.Contains(panel, "┃") {
+		t.Error("heavy resize border not shown while dragging")
+	}
+	out := ansi.Strip(m.View().Content)
+	for i, line := range strings.Split(out, "\n") {
+		if w := ansi.StringWidth(line); w != 160 {
+			t.Fatalf("row %d width = %d while resizing, want 160", i, w)
+		}
+	}
+
+	// Drag left to X=60 (100 cols -> clamped to 50% = 80 cols).
+	if !m.handleChangesMotion(tea.MouseMotionMsg{X: 60, Y: 10, Button: tea.MouseLeft}) {
+		t.Fatal("resize motion not claimed")
+	}
+	if got := m.changesWidth(); got != 80 {
+		t.Fatalf("width dragged past 50%% = %d, want 80", got)
+	}
+
+	// Drag right to X=140 (20 cols -> clamped to 25% = 40 cols).
+	m.handleChangesMotion(tea.MouseMotionMsg{X: 140, Y: 10, Button: tea.MouseLeft})
+	if got := m.changesWidth(); got != 40 {
+		t.Fatalf("width dragged below 25%% = %d, want 40", got)
+	}
+
+	// Drag to an intermediate column X=105 (55 cols, ~34.4%).
+	m.handleChangesMotion(tea.MouseMotionMsg{X: 105, Y: 10, Button: tea.MouseLeft})
+	if got := m.changesWidth(); got != 55 {
+		t.Fatalf("intermediate width = %d, want 55", got)
+	}
+
+	// Release ends resize and clears the heavy border.
+	if _, ok := m.handleChangesRelease(tea.MouseReleaseMsg{X: 105, Y: 10, Button: tea.MouseLeft}); !ok {
+		t.Fatal("resize release not claimed")
+	}
+	if m.changes.resizing {
+		t.Fatal("resizing did not clear on release")
+	}
+	if strings.Contains(ansi.Strip(m.renderChanges(m.changesWidth(), 40, true)), "┃") {
+		t.Error("heavy resize border lingered after release")
+	}
+}
+
+func TestChangesMouseDragResizeAdjacentGrabNoJump(t *testing.T) {
+	for _, offset := range []int{-1, 1} {
+		m := changesModel(160, 40)
+		m.layout()
+		openChanges(m)
+		startW := m.changesWidth()
+		x := m.mainW() + offset
+
+		if _, ok := m.handleChangesClick(tea.MouseClickMsg{X: x, Y: 5, Button: tea.MouseLeft}); !ok {
+			t.Fatalf("offset %d: divider click not claimed", offset)
+		}
+		// Plain click and release without moving must not jump by 1 column.
+		m.handleChangesRelease(tea.MouseReleaseMsg{X: x, Y: 5, Button: tea.MouseLeft})
+		if got := m.changesWidth(); got != startW {
+			t.Errorf("offset %d: click without drag jumped width from %d to %d", offset, startW, got)
+		}
+
+		// Dragging 4 columns left widens by exactly 4 columns.
+		m.handleChangesClick(tea.MouseClickMsg{X: x, Y: 5, Button: tea.MouseLeft})
+		m.handleChangesMotion(tea.MouseMotionMsg{X: x - 4, Y: 5, Button: tea.MouseLeft})
+		m.handleChangesRelease(tea.MouseReleaseMsg{X: x - 4, Y: 5, Button: tea.MouseLeft})
+		if got := m.changesWidth(); got != startW+4 {
+			t.Errorf("offset %d: drag -4 gave width %d, want %d", offset, got, startW+4)
+		}
+	}
+}
+
+func TestChangesMouseDragResizeBlurAndFullscreenCancel(t *testing.T) {
+	m := changesModel(160, 40)
+	m.layout()
+	openChanges(m)
+
+	m.handleChangesClick(tea.MouseClickMsg{X: m.mainW(), Y: 5, Button: tea.MouseLeft})
+	if !m.changes.resizing {
+		t.Fatal("expected resizing")
+	}
+	m.Update(tea.BlurMsg{})
+	if m.changes.resizing {
+		t.Error("blur did not cancel resize")
+	}
+
+	m.handleChangesClick(tea.MouseClickMsg{X: m.mainW(), Y: 5, Button: tea.MouseLeft})
+	m.Update(tea.WindowSizeMsg{Width: 90, Height: 40})
+	if m.changes.resizing {
+		t.Error("shrinking to fullscreen did not cancel resize")
 	}
 }

@@ -39,20 +39,21 @@ turn ends, and when the terminal regains focus (`r` forces it).
 It opens focused. While it has focus the keys go to the panel, not the composer;
 the panel's left edge is drawn normally then and dimmed while the chat has the keys:
 
-| Key                          | Action                                    |
-| ---------------------------- | ----------------------------------------- |
-| `↑` / `↓`, `k` / `j`         | Previous / next file                      |
-| `PgUp` / `PgDn`, `b` / `f`   | Scroll the diff a page                    |
-| `Ctrl+U` / `Ctrl+D`          | Scroll the diff half a page               |
-| `g` / `G`, `Home` / `End`    | Top / bottom of the diff                  |
-| `r`                          | Reload from git                           |
-| `Tab`                        | Hand focus back to the chat (panel stays); from the chat, `Tab` with an empty input focuses the panel |
-| `Esc`, `q`, `Ctrl+L`         | Close                                     |
+| Key                             | Action                                    |
+| ------------------------------- | ----------------------------------------- |
+| `↑` / `↓`, `k` / `j`            | Previous / next file                      |
+| `←` / `→`, `h` / `l`, `+` / `-` | Widen / narrow the panel (25%–50%)        |
+| `PgUp` / `PgDn`, `b` / `f`      | Scroll the diff a page                    |
+| `Ctrl+U` / `Ctrl+D`             | Scroll the diff half a page               |
+| `g` / `G`, `Home` / `End`       | Top / bottom of the diff                  |
+| `r`                             | Reload from git                           |
+| `Tab`                           | Hand focus back to the chat (panel stays); from the chat, `Tab` with an empty input focuses the panel |
+| `Esc`, `q`, `Ctrl+L`            | Close                                     |
 
-The mouse works too: click a file to select it, click the panel to focus it, and
-wheel over it to scroll the diff. Clicking the chat returns focus there. A
-permission or question prompt always takes the keys, so it can be answered with
-the panel open.
+The mouse works too: click a file to select it, click the panel to focus it,
+drag the left border to resize it, and wheel over it to scroll the diff.
+Clicking the chat returns focus there. A permission or question prompt always
+takes the keys, so it can be answered with the panel open.
 
 **Quote code into your message:** drag over the diff to select it. On release the
 selection goes into the composer, and the cursor is left on a fresh line below it,
@@ -82,9 +83,10 @@ cut at the cells you dragged. A line that is cut off on screen is taken whole.
 Line numbers in the gutter are never copied as text. A plain click selects
 nothing.
 
-The panel takes about 40% of the width (50–110 columns) and the chat keeps the
-rest. Terminals narrower than 110 columns have no room for both, so the panel
-fills the screen while open.
+The panel defaults to 40% of the width and can be resized from 25% up to 50%
+(by dragging its left border or with `←`/`→`, `h`/`l`, `+`/`-` while focused);
+the chat keeps the rest. Terminals narrower than 110 columns have no room for
+both, so the panel fills the screen while open.
 
 ## File mentions
 

@@ -265,6 +265,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.term.ready = true
 		var focusCmd tea.Cmd
 		if m.changes.open {
+			if m.changesFullscreen() {
+				m.changes.resizing = false
+			}
 			m.keepSelectionVisible()
 			m.syncChanges()
 			if !m.config.active && !m.picker.active {
