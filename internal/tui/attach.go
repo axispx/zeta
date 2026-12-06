@@ -234,6 +234,7 @@ func userDisplayText(text string, imgs []image.Ref) string {
 
 func (m *Model) afterComposerChange() {
 	m.syncTextareaStyles()
+	m.composer.textarea, _ = m.composer.textarea.Update(nil)
 	m.relayoutIfReady()
 }
 

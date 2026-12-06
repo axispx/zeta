@@ -136,11 +136,13 @@ func (r *Repo) Files(ctx context.Context) ([]File, error) {
 		if strings.HasSuffix(p, "/") { // a nested repository, not a file
 			continue
 		}
-		f := File{Path: p, Status: Untracked}
-		if content, ok := r.readUntracked(p); ok {
+		content, binary, missing := r.readUntracked(p)
+		if missing {
+			continue
+		}
+		f := File{Path: p, Status: Untracked, Binary: binary}
+		if !binary {
 			f.Added = countLines(content)
-		} else {
-			f.Binary = true
 		}
 		files = append(files, f)
 	}
@@ -155,8 +157,11 @@ func (r *Repo) Diff(ctx context.Context, f File) (Diff, error) {
 		return Diff{Binary: true}, nil
 	}
 	if f.Status == Untracked {
-		content, ok := r.readUntracked(f.Path)
-		if !ok {
+		content, binary, missing := r.readUntracked(f.Path)
+		if missing {
+			return Diff{}, nil
+		}
+		if binary {
 			return Diff{Binary: true}, nil
 		}
 		return addedFile(content), nil
@@ -170,27 +175,41 @@ func (r *Repo) Diff(ctx context.Context, f File) (Diff, error) {
 	if err != nil {
 		return Diff{}, err
 	}
-	return Parse(string(out)), nil
+	raw := string(out)
+	if f.OldPath != "" {
+		raw = selectFileDiff(raw, f.Path)
+	}
+	return Parse(raw), nil
 }
 
-// readUntracked returns an untracked file's text, or ok=false when it is not a
-// regular file, is too large, or looks binary.
-func (r *Repo) readUntracked(rel string) (string, bool) {
+// readUntracked reads an untracked file's text. missing is true when the file
+// vanished before it could be read; binary is true when it is not a regular
+// file, is too large, or looks binary.
+func (r *Repo) readUntracked(rel string) (content string, binary, missing bool) {
 	abs := filepath.Join(r.Root, filepath.FromSlash(rel))
 	info, err := os.Lstat(abs)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxUntrackedBytes {
-		return "", false
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", false, true
+		}
+		return "", true, false
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxUntrackedBytes {
+		return "", true, false
 	}
 	fh, err := os.Open(abs)
 	if err != nil {
-		return "", false
+		if errors.Is(err, os.ErrNotExist) {
+			return "", false, true
+		}
+		return "", true, false
 	}
 	defer fh.Close()
 	data, err := io.ReadAll(io.LimitReader(fh, maxUntrackedBytes))
 	if err != nil || bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0 {
-		return "", false
+		return "", true, false
 	}
-	return string(data), true
+	return string(data), false, false
 }
 
 func countLines(s string) int {
@@ -213,7 +232,7 @@ func addedFile(content string) Diff {
 	rows := strings.Split(body, "\n")
 	h := Hunk{OldStart: 0, NewStart: 1, Lines: make([]Line, 0, len(rows)+1)}
 	for i, text := range rows {
-		h.Lines = append(h.Lines, Line{Kind: Add, Text: text, New: i + 1})
+		h.Lines = append(h.Lines, Line{Kind: Add, Text: strings.TrimSuffix(text, "\r"), New: i + 1})
 	}
 	if !strings.HasSuffix(content, "\n") {
 		h.Lines = append(h.Lines, Line{Kind: Meta, Text: `\ No newline at end of file`})
@@ -303,6 +322,42 @@ func parseNumstat(b []byte) map[string]count {
 	return out
 }
 
+// selectFileDiff picks the section for targetPath out of a multi-file git diff.
+// Needed when a rename's old path was also reused for another file, so passing
+// both paths as pathspecs returns two concatenated diffs.
+func selectFileDiff(diff, targetPath string) string {
+	var sections []string
+	start := 0
+	for i := 0; i < len(diff); i++ {
+		if i > 0 && diff[i-1] == '\n' && strings.HasPrefix(diff[i:], "diff --git ") {
+			sections = append(sections, diff[start:i])
+			start = i
+		}
+	}
+	sections = append(sections, diff[start:])
+	if len(sections) <= 1 {
+		return diff
+	}
+	wantSuffix := " b/" + targetPath
+	wantRename := "rename to " + targetPath
+	wantPlus := "+++ b/" + targetPath
+	for _, sec := range sections {
+		firstLine, _, _ := strings.Cut(sec, "\n")
+		if strings.HasSuffix(firstLine, wantSuffix) {
+			return sec
+		}
+		for line := range strings.SplitSeq(sec, "\n") {
+			if line == wantRename || line == wantPlus {
+				return sec
+			}
+			if strings.HasPrefix(line, "@@ ") {
+				break
+			}
+		}
+	}
+	return sections[0]
+}
+
 // Parse reads one file's unified diff. File headers are skipped; each @@
 // block becomes a Hunk whose rows carry old/new line numbers.
 func Parse(diff string) Diff {
@@ -310,6 +365,11 @@ func Parse(diff string) Diff {
 	var cur *Hunk
 	var oldN, newN int
 	for raw := range strings.SplitSeq(strings.TrimRight(diff, "\n"), "\n") {
+		raw = strings.TrimSuffix(raw, "\r")
+		if strings.HasPrefix(raw, "diff --git ") {
+			cur = nil
+			continue
+		}
 		if oldStart, newStart, ok := parseHunkHeader(raw); ok {
 			d.Hunks = append(d.Hunks, Hunk{OldStart: oldStart, NewStart: newStart})
 			cur = &d.Hunks[len(d.Hunks)-1]

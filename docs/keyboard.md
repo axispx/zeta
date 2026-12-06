@@ -13,7 +13,7 @@
 | `Tab` (in `/model`)                    | Cycle the model's reasoning levels (off → its supported values) |
 | `Esc`                                  | Busy: interrupt and send pending steers, else cancel the turn (queued follow-ups return to the input); denies an open permission prompt |
 | `Esc` `Esc`                            | With a draft in the input and nothing else to dismiss: the first `Esc` shows "Esc again to clear"; a second one within a second clears the draft. Typing or waiting cancels it |
-| `Ctrl+L` (or `/diff`)               | Open the changes panel and focus it; focus an open one; close a focused one |
+| `Ctrl+L`                               | Open the changes panel and focus it; focus an open one; close a focused one (`/diff` toggles open/closed) |
 | `Ctrl+C`                               | Interrupt → clear queue → quit |
 | Mouse / `PgUp` / `PgDn`                | Scroll                                      |
 | Drag transcript                        | Select text and copy on release |

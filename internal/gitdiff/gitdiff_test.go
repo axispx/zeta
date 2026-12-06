@@ -249,3 +249,72 @@ func TestCleanTree(t *testing.T) {
 		t.Fatalf("files = %+v, err = %v", files, err)
 	}
 }
+
+func TestParseStripsCRLF(t *testing.T) {
+	d := Parse("diff --git a/w.txt b/w.txt\r\n--- a/w.txt\r\n+++ b/w.txt\r\n@@ -1,2 +1,2 @@\r\n keep\r\n-old\r\n+new\r\n")
+	if len(d.Hunks) != 1 || len(d.Hunks[0].Lines) != 3 {
+		t.Fatalf("hunks = %+v", d.Hunks)
+	}
+	for _, l := range d.Hunks[0].Lines {
+		if strings.Contains(l.Text, "\r") {
+			t.Errorf("line %q still contains CR", l.Text)
+		}
+	}
+	added := addedFile("one\r\ntwo\r\n")
+	if len(added.Hunks) != 1 || added.Hunks[0].Lines[0].Text != "one" || added.Hunks[0].Lines[1].Text != "two" {
+		t.Fatalf("addedFile CRLF = %+v", added.Hunks)
+	}
+}
+
+func TestRenameWithReusedOldPath(t *testing.T) {
+	dir := newRepo(t)
+	write(t, dir, "a.txt", "line1\nline2\nline3\nline4\nline5\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-qm", "init")
+
+	// Rename a.txt -> b.txt with a small edit, and create a brand-new a.txt.
+	git(t, dir, "mv", "a.txt", "b.txt")
+	write(t, dir, "b.txt", "line1\nline2\nline3\nline4\nline5\nline6\n")
+	write(t, dir, "a.txt", "completely different\n")
+	git(t, dir, "add", "a.txt", "b.txt")
+
+	repo, err := Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := repo.Files(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := byPath(files)
+	bf, ok := got["b.txt"]
+	if !ok {
+		t.Fatalf("b.txt missing from %+v", files)
+	}
+	d, err := repo.Diff(context.Background(), bf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range d.Hunks {
+		for _, l := range h.Lines {
+			if strings.Contains(l.Text, "completely different") || strings.HasPrefix(l.Text, "++ b/") || strings.HasPrefix(l.Text, "-- a/") {
+				t.Errorf("b.txt diff leaked another file: %+v", l)
+			}
+		}
+	}
+}
+
+func TestVanishedUntrackedFileNotMarkedBinary(t *testing.T) {
+	dir := newRepo(t)
+	repo, err := Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := repo.Diff(context.Background(), File{Path: "gone.txt", Status: Untracked})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Binary || len(d.Hunks) != 0 {
+		t.Fatalf("vanished untracked diff = %+v, want empty non-binary", d)
+	}
+}

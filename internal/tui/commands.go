@@ -307,7 +307,7 @@ func (m *Model) runCommand(name string) tea.Cmd {
 	case "/fast":
 		m.toggleFast()
 	case "/diff":
-		return m.toggleChanges()
+		return m.toggleChangesCommand()
 	case "/config":
 		return m.openConfigDialog()
 	case "/update":

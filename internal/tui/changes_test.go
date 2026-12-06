@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -434,8 +435,14 @@ func TestChangesSlashCommandRegistered(t *testing.T) {
 	m := changesModel(160, 40)
 	m.layout()
 	m.runCommand("/diff")
-	if !m.changes.open {
-		t.Fatal("/diff did not open the panel")
+	if !m.changes.open || !m.changes.focused {
+		t.Fatalf("/diff did not open and focus the panel: open=%v focused=%v", m.changes.open, m.changes.focused)
+	}
+	// Typing /diff again happens from the composer, where the panel is unfocused.
+	m.setChangesFocus(false)
+	m.runCommand("/diff")
+	if m.changes.open {
+		t.Fatal("second /diff did not close the open panel")
 	}
 }
 
@@ -613,7 +620,11 @@ func dragModel(t *testing.T, diff string) *Model {
 // at is the terminal cell of text column col on diff row row.
 func at(m *Model, row, col int) (x, y int) {
 	g := changesGeometry(m.term.height, len(m.changes.files))
-	return m.mainW() + 2 + m.changes.gutterW + col, g.diffY + row
+	x0 := m.mainW()
+	if m.changesFullscreen() {
+		x0 = 0
+	}
+	return x0 + 2 + m.changes.gutterW + col, g.diffY + row
 }
 
 func drag(m *Model, r0, c0, r1, c1 int) tea.Cmd {
@@ -942,5 +953,139 @@ func TestComposerCursorStaysInViewAfterFileDrop(t *testing.T) {
 	m.composer.textarea.MoveToEnd()
 	if !cursorVisible(m) {
 		t.Fatal("cursor out of view after a drop into a tall draft")
+	}
+}
+
+func TestChangesMouseBlockedByModals(t *testing.T) {
+	m := changesModel(160, 40)
+	m.toggleChanges()
+	m.changes.files = []gitdiff.File{{Path: "a.go"}, {Path: "b.go"}}
+	m.changes.diffPath = "a.go"
+	m.changes.rows = make([]string, 80)
+	m.syncChanges()
+
+	x := m.mainW() + 4
+	g := changesGeometry(40, len(m.changes.files))
+
+	for _, name := range []string{"picker", "config"} {
+		m.picker.active = name == "picker"
+		m.config.active = name == "config"
+		if _, ok := m.handleChangesClick(tea.MouseClickMsg{X: x, Y: g.listY + 1, Button: tea.MouseLeft}); ok {
+			t.Errorf("%s: click leaked to changes panel", name)
+		}
+		if m.handleChangesWheel(tea.MouseWheelMsg{X: x, Y: g.diffY, Button: tea.MouseWheelDown}) {
+			t.Errorf("%s: wheel leaked to changes panel", name)
+		}
+	}
+	if m.changes.sel != 0 || m.changes.vp.YOffset() != 0 {
+		t.Fatalf("modal mouse events mutated changes panel: sel=%d y=%d", m.changes.sel, m.changes.vp.YOffset())
+	}
+}
+
+func TestChangesFullscreenBlocksJumpClick(t *testing.T) {
+	m := changesModel(90, 24)
+	m.transcript.messages = []Message{{Role: RoleAgent, Text: strings.Repeat("line\n\n", 50)}}
+	m.refreshTranscript()
+	m.transcript.viewport.GotoTop()
+	if !m.jumpVisible() {
+		t.Fatal("setup: expected jump button visible")
+	}
+	m.toggleChanges()
+	row, x0, _ := m.jumpBounds()
+	m.Update(tea.MouseClickMsg{X: x0 + 1, Y: row, Button: tea.MouseLeft})
+	if m.transcript.viewport.AtBottom() {
+		t.Fatal("hidden jump button intercepted click in fullscreen changes mode")
+	}
+}
+
+func TestDragSelectClosesFullscreenPanel(t *testing.T) {
+	m := dragModel(t, dragDiff)
+	m.term.width = 90 // fullscreen
+	m.syncChanges()
+	drag(m, 0, 0, 0, 4)
+	if m.changes.open {
+		t.Fatal("fullscreen panel stayed open after drag-select")
+	}
+	if !m.composer.textarea.Focused() {
+		t.Fatal("composer not focused after fullscreen drag-select")
+	}
+	if got := m.composer.textarea.Value(); got != "@a/one.go#L1 `line0`\n" {
+		t.Fatalf("composer = %q", got)
+	}
+}
+
+func TestDiffLoadErrorSurvivesResize(t *testing.T) {
+	m := dragModel(t, dragDiff)
+	m.changes.diffGen = 2
+	m.handleChangesDiff(changesDiffMsg{gen: 2, path: "a/one.go", err: errors.New("git exploded")})
+	m.Update(tea.WindowSizeMsg{Width: 180, Height: 40})
+	if out := ansi.Strip(m.renderChanges(m.changesWidth(), 40, true)); !strings.Contains(out, "git exploded") {
+		t.Errorf("error lost after resize:\n%s", out)
+	}
+}
+
+func TestChangesResizeSyncsFocusAndListScroll(t *testing.T) {
+	m := changesModel(140, 40)
+	m.toggleChanges()
+	m.setChangesFocus(false) // open + unfocused, composer has focus
+	for i := 0; i < 10; i++ {
+		m.changes.files = append(m.changes.files, gitdiff.File{Path: fmt.Sprintf("f%d.go", i)})
+	}
+	m.changes.sel = 7
+	m.keepSelectionVisible()
+
+	// Shrink into fullscreen and shorter height.
+	m.Update(tea.WindowSizeMsg{Width: 90, Height: 16})
+	if m.composer.textarea.Focused() {
+		t.Error("composer stayed focused after shrinking into fullscreen changes mode")
+	}
+	g := changesGeometry(16, len(m.changes.files))
+	if m.changes.sel < m.changes.listTop || m.changes.sel >= m.changes.listTop+g.listH {
+		t.Errorf("sel=%d outside visible list [%d,%d)", m.changes.sel, m.changes.listTop, m.changes.listTop+g.listH)
+	}
+
+	// Widen back out of fullscreen: panel was unfocused, so composer should regain focus.
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	if !m.composer.textarea.Focused() {
+		t.Error("composer did not regain focus after widening out of fullscreen")
+	}
+}
+
+func TestDragSelectHighlightSkipsGutter(t *testing.T) {
+	m := dragModel(t, dragDiff)
+	x0, y0 := at(m, 0, 0)
+	x1, y1 := at(m, 2, 3)
+	m.handleChangesClick(tea.MouseClickMsg{X: x0, Y: y0, Button: tea.MouseLeft})
+	m.handleChangesMotion(tea.MouseMotionMsg{X: x1, Y: y1, Button: tea.MouseLeft})
+	view := m.changes.vp.View()
+	start, end := m.changes.drag.normalized()
+	hl := highlightDiffSelection(view, m.changes.vp.YOffset(), m.changes.gutterW, start, end)
+	row1 := strings.Split(hl, "\n")[1]
+	before, _, found := strings.Cut(row1, "\x1b[7m")
+	if !found {
+		t.Fatalf("code on continuation line was not highlighted: %q", row1)
+	}
+	if w := ansi.StringWidth(before); w < m.changes.gutterW {
+		t.Errorf("highlight started at col %d, inside gutter (gutterW=%d): %q", w, m.changes.gutterW, row1)
+	}
+}
+
+func TestChangesWheelOverFileListScrollsFiles(t *testing.T) {
+	m := changesModel(160, 30)
+	m.toggleChanges()
+	for i := 0; i < 15; i++ {
+		m.changes.files = append(m.changes.files, gitdiff.File{Path: fmt.Sprintf("f%02d.go", i)})
+	}
+	m.changes.rows = make([]string, 80)
+	m.syncChanges()
+
+	x := m.mainW() + 4
+	g := changesGeometry(30, len(m.changes.files))
+	m.handleChangesWheel(tea.MouseWheelMsg{X: x, Y: g.listY, Button: tea.MouseWheelDown})
+	if m.changes.listTop != 1 {
+		t.Fatalf("listTop = %d, want 1", m.changes.listTop)
+	}
+	if m.changes.vp.YOffset() != 0 {
+		t.Fatalf("diff scrolled to %d when wheeling over file list", m.changes.vp.YOffset())
 	}
 }

@@ -95,7 +95,7 @@ func (m *Model) renderChanges(width, height int, border bool) string {
 		view := c.vp.View()
 		if c.drag.has() {
 			start, end := c.drag.normalized()
-			view = highlightSelection(view, c.vp.YOffset(), start, end)
+			view = highlightDiffSelection(view, c.vp.YOffset(), c.gutterW, start, end)
 		}
 		for _, row := range strings.Split(view, "\n") {
 			add(row)
@@ -237,6 +237,40 @@ func (r *diffRows) note(line string) {
 	r.old = append(r.old, 0)
 	r.new = append(r.new, 0)
 	r.hunk = append(r.hunk, -1)
+}
+
+func renderDiffError(msg string) []string {
+	raw := strings.Split(strings.TrimRight(msg, "\n"), "\n")
+	out := make([]string, 0, len(raw))
+	for _, line := range raw {
+		out = append(out, styles.SystemMsg.Render(sanitizeDiffText(line)))
+	}
+	return out
+}
+
+// highlightDiffSelection paints the active drag range over the diff viewport,
+// keeping the line-number gutter unhighlighted on multi-line selections.
+func highlightDiffSelection(frame string, yOffset, gutterW int, start, end selPos) string {
+	if frame == "" {
+		return frame
+	}
+	lines := strings.Split(frame, "\n")
+	for i := range lines {
+		li := yOffset + i
+		if li < start.line || li > end.line {
+			continue
+		}
+		from, to, ok := selCols(ansi.StringWidth(lines[i]), li, start, end)
+		if !ok {
+			continue
+		}
+		from = max(from, gutterW)
+		if from >= to {
+			continue
+		}
+		lines[i] = lipgloss.StyleRanges(lines[i], lipgloss.NewRange(from, to, styles.Selection))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // buildDiffRows renders a diff as display rows exactly width cells wide: a

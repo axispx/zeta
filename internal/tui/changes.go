@@ -45,6 +45,7 @@ type changesPanel struct {
 
 	diff      gitdiff.Diff
 	diffPath  string   // file the loaded diff belongs to; "" while loading
+	diffErr   string   // non-empty when loading diffPath failed
 	rows      []string // diff rendered at rowsW
 	rowText   []string // per row: the code line's full text (see diffRows)
 	rowCode   []bool
@@ -57,8 +58,10 @@ type changesPanel struct {
 	rowsStale bool // rows predate the diff or the theme and must be rebuilt
 	vp        viewport.Model
 
-	listGen int // newest listing request; older replies are dropped
-	diffGen int
+	listGen    int // newest listing request; older replies are dropped
+	diffGen    int
+	listCancel context.CancelFunc
+	diffCancel context.CancelFunc
 }
 
 func (c *changesPanel) selected() (gitdiff.File, bool) {
@@ -116,17 +119,22 @@ func (m *Model) changesActive() bool {
 	return c.open && (c.focused || m.changesFullscreen()) && !m.inputBlocked()
 }
 
-// toggleChanges is the ctrl+l / "/diff" action: open and focus the panel;
-// from open-but-unfocused, focus it; from focused, close it.
+func (m *Model) openChanges() tea.Cmd {
+	c := &m.changes
+	c.open, c.focused = true, true
+	c.vp = viewport.New()
+	c.vp.KeyMap = viewport.KeyMap{}
+	m.relayoutForChanges()
+	return tea.Batch(m.refreshChanges(), m.syncComposerFocus())
+}
+
+// toggleChanges is the ctrl+l action: open and focus the panel; from
+// open-but-unfocused, focus it; from focused, close it.
 func (m *Model) toggleChanges() tea.Cmd {
 	c := &m.changes
 	switch {
 	case !c.open:
-		c.open, c.focused = true, true
-		c.vp = viewport.New()
-		c.vp.KeyMap = viewport.KeyMap{}
-		m.relayoutForChanges()
-		return tea.Batch(m.refreshChanges(), m.syncComposerFocus())
+		return m.openChanges()
 	case !c.focused && !m.changesFullscreen():
 		return m.setChangesFocus(true)
 	default:
@@ -134,9 +142,27 @@ func (m *Model) toggleChanges() tea.Cmd {
 	}
 }
 
+// toggleChangesCommand is the "/diff" action: pure open/close toggle (typing
+// "/diff" happens in the composer, so the panel is always unfocused when open).
+func (m *Model) toggleChangesCommand() tea.Cmd {
+	if m.changes.open {
+		return m.closeChanges()
+	}
+	return m.openChanges()
+}
+
 func (m *Model) closeChanges() tea.Cmd {
-	m.changes.open, m.changes.focused = false, false
-	m.changes.drag.clear()
+	c := &m.changes
+	if c.listCancel != nil {
+		c.listCancel()
+		c.listCancel = nil
+	}
+	if c.diffCancel != nil {
+		c.diffCancel()
+		c.diffCancel = nil
+	}
+	c.open, c.focused = false, false
+	c.drag.clear()
 	m.relayoutForChanges()
 	return m.syncComposerFocus()
 }
@@ -180,9 +206,14 @@ func (m *Model) syncChanges() {
 	cw := max(m.changesWidth()-2, 1)
 	g := changesGeometry(m.term.height, len(c.files))
 	if c.diffPath != "" && (c.rowsStale || c.rowsW != cw) {
-		r := renderDiffRows(c.diff, c.diffPath, cw, m.term.chrome)
-		c.rows, c.rowText, c.rowCode, c.gutterW = r.lines, r.text, r.code, r.gutterW
-		c.rowOld, c.rowNew, c.rowHunk = r.old, r.new, r.hunk
+		if c.diffErr != "" {
+			c.rows = renderDiffError(c.diffErr)
+			c.rowText, c.rowCode, c.rowOld, c.rowNew, c.rowHunk, c.gutterW = nil, nil, nil, nil, nil, 0
+		} else {
+			r := renderDiffRows(c.diff, c.diffPath, cw, m.term.chrome)
+			c.rows, c.rowText, c.rowCode, c.gutterW = r.lines, r.text, r.code, r.gutterW
+			c.rowOld, c.rowNew, c.rowHunk = r.old, r.new, r.hunk
+		}
 		c.rowsW, c.rowsStale = cw, false
 		c.drag.clear() // its rows are gone
 	}
@@ -198,10 +229,14 @@ func (m *Model) refreshChanges() tea.Cmd {
 	if !c.open {
 		return nil
 	}
+	if c.listCancel != nil {
+		c.listCancel()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), changesGitFor)
+	c.listCancel = cancel
 	c.listGen++
 	gen, dir := c.listGen, m.session.WS.Abs
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), changesGitFor)
 		defer cancel()
 		repo, err := gitdiff.Open(ctx, dir)
 		if err != nil {
@@ -242,7 +277,8 @@ func (m *Model) handleChangesList(msg changesListMsg) tea.Cmd {
 	}
 	m.keepSelectionVisible()
 	if len(c.files) == 0 {
-		c.diffPath, c.rows, c.rowText, c.rowCode = "", nil, nil, nil
+		c.diffPath, c.diffErr, c.rows, c.rowText, c.rowCode = "", "", nil, nil, nil
+		c.rowOld, c.rowNew, c.rowHunk = nil, nil, nil
 		c.drag.clear()
 		m.syncChanges()
 		return nil
@@ -260,14 +296,19 @@ func (m *Model) loadChangesDiff() tea.Cmd {
 		return nil
 	}
 	if c.diffPath != f.Path {
-		c.diffPath, c.rows, c.rowText, c.rowCode = "", nil, nil, nil
+		c.diffPath, c.diffErr, c.rows, c.rowText, c.rowCode = "", "", nil, nil, nil
+		c.rowOld, c.rowNew, c.rowHunk = nil, nil, nil
 		c.drag.clear()
 		c.vp.GotoTop()
 	}
+	if c.diffCancel != nil {
+		c.diffCancel()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), changesGitFor)
+	c.diffCancel = cancel
 	c.diffGen++
 	gen, repo := c.diffGen, c.repo
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), changesGitFor)
 		defer cancel()
 		d, err := repo.Diff(ctx, f)
 		return changesDiffMsg{gen: gen, path: f.Path, diff: d, err: err}
@@ -281,15 +322,13 @@ func (m *Model) handleChangesDiff(msg changesDiffMsg) {
 	}
 	if msg.err != nil {
 		c.diff = gitdiff.Diff{}
-		c.rows, c.rowText, c.rowCode = []string{msg.err.Error()}, nil, nil
-		c.diffPath, c.rowsStale = msg.path, false
-		c.rowsW = max(m.changesWidth()-2, 1) // current, or syncChanges would rebuild over the error
+		c.diffPath, c.diffErr, c.rowsStale = msg.path, msg.err.Error(), true
 		c.drag.clear()
 		m.syncChanges()
 		return
 	}
 	offset := c.vp.YOffset()
-	c.diff, c.diffPath, c.rowsStale = msg.diff, msg.path, true
+	c.diff, c.diffPath, c.diffErr, c.rowsStale = msg.diff, msg.path, "", true
 	m.syncChanges()
 	c.vp.SetYOffset(offset) // a refresh of the same file keeps its place
 }
@@ -367,7 +406,10 @@ func (m *Model) handleChangesKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.refreshChanges()
 	case "tab", "shift+tab":
 		if !m.changesFullscreen() {
-			return m.setChangesFocus(false)
+			if m.changesFullscreen() {
+		return m.closeChanges()
+	}
+	return m.setChangesFocus(false)
 		}
 	case "esc", "ctrl+l", "q":
 		return m.closeChanges()
@@ -380,12 +422,18 @@ func (m *Model) overChanges(x int) bool {
 	return m.changes.open && (m.changesFullscreen() || x >= m.mainW())
 }
 
+// changesMouseBlocked reports whether a modal dialog or prompt owns the screen,
+// so mouse events must not pass through to the changes panel underneath.
+func (m *Model) changesMouseBlocked() bool {
+	return m.picker.active || m.config.active || m.inputBlocked()
+}
+
 // handleChangesClick focuses the panel on a click inside it and selects the
 // file row under the pointer. A click on the chat takes focus back (and still
 // reaches the chat).
 func (m *Model) handleChangesClick(msg tea.MouseClickMsg) (tea.Cmd, bool) {
 	c := &m.changes
-	if !c.open || msg.Button != tea.MouseLeft || m.inputBlocked() {
+	if !c.open || msg.Button != tea.MouseLeft || m.changesMouseBlocked() {
 		return nil, false
 	}
 	if !m.overChanges(msg.X) {
@@ -664,8 +712,14 @@ func (m *Model) insertDiffSnippet(sel diffSelection) tea.Cmd {
 	before := m.composer.textarea.Value()
 	m.composer.textarea.InsertString(snippet)
 	m.notePromptEdit(before)
+	var cmd tea.Cmd
+	if m.changesFullscreen() {
+		cmd = m.closeChanges()
+	} else {
+		cmd = m.setChangesFocus(false)
+	}
 	m.afterComposerChange()
-	return m.setChangesFocus(false)
+	return cmd
 }
 
 // fenceLanguage is the info string for a code fence around a file's lines.
@@ -711,16 +765,29 @@ func longestBacktickRun(text string) int {
 	return longest
 }
 
-// handleChangesWheel scrolls the diff when the pointer is over the panel.
+// handleChangesWheel scrolls the file list when the pointer is over it (and it
+// overflows), otherwise scrolls the diff viewport.
 func (m *Model) handleChangesWheel(msg tea.MouseWheelMsg) bool {
-	if !m.overChanges(msg.X) || m.inputBlocked() {
+	if !m.overChanges(msg.X) || m.changesMouseBlocked() {
 		return false
+	}
+	c := &m.changes
+	g := changesGeometry(m.term.height, len(c.files))
+	if msg.Y >= g.listY && msg.Y < g.listY+g.listH && len(c.files) > g.listH {
+		maxTop := len(c.files) - g.listH
+		switch msg.Button {
+		case tea.MouseWheelUp:
+			c.listTop = max(c.listTop-1, 0)
+		case tea.MouseWheelDown:
+			c.listTop = min(c.listTop+1, maxTop)
+		}
+		return true
 	}
 	switch msg.Button {
 	case tea.MouseWheelUp:
-		m.changes.vp.ScrollUp(changesWheel)
+		c.vp.ScrollUp(changesWheel)
 	case tea.MouseWheelDown:
-		m.changes.vp.ScrollDown(changesWheel)
+		c.vp.ScrollDown(changesWheel)
 	}
 	return true
 }

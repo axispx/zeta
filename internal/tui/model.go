@@ -263,9 +263,16 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.term.width = msg.Width
 		m.term.height = msg.Height
 		m.term.ready = true
-		m.syncChanges()
+		var focusCmd tea.Cmd
+		if m.changes.open {
+			m.keepSelectionVisible()
+			m.syncChanges()
+			if !m.config.active && !m.picker.active {
+				focusCmd = m.syncComposerFocus()
+			}
+		}
 		m.refreshTranscript()
-		return nil
+		return focusCmd
 
 	case changesListMsg:
 		return m.handleChangesList(msg)
@@ -323,11 +330,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 
 	switch msg := msg.(type) {
 	case tea.MouseClickMsg:
-		if m.handleJumpClick(msg) {
-			return nil
-		}
 		if cmd, ok := m.handleChangesClick(msg); ok {
 			return cmd
+		}
+		if m.handleJumpClick(msg) {
+			return nil
 		}
 		if cmd, ok := m.handlePanelClick(msg); ok {
 			m.selection.sel.clear()
