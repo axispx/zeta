@@ -376,3 +376,25 @@ func TestPolicyRootMakesWorkspacePathsInside(t *testing.T) {
 		t.Errorf("root leaked into the saved policy: %s", b)
 	}
 }
+
+func TestSetScratchRootsRestoresPreviousOverride(t *testing.T) {
+	// Outer override (like TestMain clearing scratch roots so /tmp is treated
+	// as outside the workspace on Linux).
+	defer SetScratchRoots()()
+	if ScratchPath("/tmp/a.txt") {
+		t.Fatal("empty override should not treat /tmp as scratch")
+	}
+
+	restoreInner := SetScratchRoots("/custom/scratch")
+	if !ScratchPath("/custom/scratch/a.txt") {
+		t.Fatal("inner override should treat /custom/scratch as scratch")
+	}
+	restoreInner()
+
+	if ScratchPath("/tmp/a.txt") {
+		t.Fatal("restoring inner override must keep outer empty override, not re-enable /tmp")
+	}
+	if ScratchPath("/custom/scratch/a.txt") {
+		t.Fatal("restoring inner override must clear /custom/scratch")
+	}
+}

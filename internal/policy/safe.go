@@ -949,12 +949,13 @@ var (
 )
 
 // SetScratchRoots replaces the directories ScratchPath covers, and returns a
-// function that restores the defaults. It exists for tests, which use the
+// function that restores the previous state. It exists for tests, which use the
 // system temp directory as the "outside" place and must not find it exempt.
 // Not safe to call while commands are being judged.
 func SetScratchRoots(roots ...string) (restore func()) {
+	prevRoots, prevSet := scratchOverride, scratchSet
 	scratchOverride, scratchSet = roots, true
-	return func() { scratchOverride, scratchSet = nil, false }
+	return func() { scratchOverride, scratchSet = prevRoots, prevSet }
 }
 
 // scratchRoots lists the directories ScratchPath covers.
