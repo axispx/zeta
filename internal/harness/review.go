@@ -2,6 +2,7 @@ package harness
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 
 	"github.com/axispx/zeta/internal/ai"
@@ -38,7 +39,7 @@ func (s *Session) ReviewRequest(name string, args json.RawMessage) (classifier.R
 		return classifier.Request{}, false
 	}
 	pol := s.Rules.Policy()
-	pending, ok := pol.Pending(tools.Bash, command)
+	pending, protected, ok := pol.ReviewParts(tools.Bash, command, s.WS.Abs)
 	switch {
 	case !ok:
 		// Nothing splits it, so the whole command is the one thing to judge.
@@ -46,32 +47,54 @@ func (s *Session) ReviewRequest(name string, args json.RawMessage) (classifier.R
 			return classifier.Request{}, false
 		}
 		pending = []string{strings.TrimSpace(command)}
-	case len(pending) == 0:
+	case len(pending) == 0 || protected:
 		return classifier.Request{}, false
-	default:
-		for _, part := range pending {
-			if policy.ProtectedPath(part, s.WS.Abs) {
-				return classifier.Request{}, false
-			}
-		}
+	}
+	workdir := tools.ArgWorkdir(args)
+	cwd := s.WS.Abs
+	if cwd != "" && workdir != "" {
+		cwd = filepath.Join(cwd, workdir)
 	}
 	return classifier.Request{
 		Command: command,
 		Pending: pending,
-		Workdir: tools.ArgWorkdir(args),
+		Cwd:     cwd,
+		Workdir: workdir,
 		Branch:  s.WS.Branch,
 
-		UserRequest: s.lastUserText(),
+		UserRequest: s.recentUserText(),
 	}, true
 }
 
-// lastUserText is the user's latest message, the only statement of intent the
-// reviewer may trust.
-func (s *Session) lastUserText() string {
-	for i := len(s.History) - 1; i >= 0; i-- {
-		if m := s.History[i]; m.Role == ai.RoleUser && strings.TrimSpace(m.Text) != "" {
-			return m.Text
+// recentUserText returns up to the last 3 non-empty user messages (chronological,
+// newline-separated, fitting within 1000 bytes without clipping the latest one).
+// This keeps short follow-ups like "ok" or "try again" grounded in what the user
+// asked for, using only text the user wrote.
+func (s *Session) recentUserText() string {
+	const maxLen = 1000
+	const maxMsgs = 3
+	var picked []string
+	total := 0
+	for i := len(s.History) - 1; i >= 0 && len(picked) < maxMsgs; i-- {
+		m := s.History[i]
+		if m.Role != ai.RoleUser {
+			continue
+		}
+		text := strings.TrimSpace(m.Text)
+		if text == "" {
+			continue
+		}
+		if len(picked) > 0 && total+1+len(text) > maxLen {
+			break
+		}
+		picked = append(picked, text)
+		total += len(text)
+		if len(picked) > 1 {
+			total++ // separating newline
 		}
 	}
-	return ""
+	for i, j := 0, len(picked)-1; i < j; i, j = i+1, j-1 {
+		picked[i], picked[j] = picked[j], picked[i]
+	}
+	return strings.Join(picked, "\n")
 }

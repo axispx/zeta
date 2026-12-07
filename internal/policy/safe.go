@@ -23,8 +23,87 @@ var safePrograms = map[string]bool{
 	"realpath": true, "rev": true, "seq": true, "sha1sum": true,
 	"sha256sum": true, "shasum": true, "sleep": true, "stat": true,
 	"strings": true, "sw_vers": true, "tail": true, "test": true, "tr": true,
-	"true": true, "uname": true, "uniq": true, "wc": true, "which": true,
+	"true": true, "type": true, "uname": true, "uniq": true, "wc": true, "which": true,
 	"whoami": true, "[": true,
+}
+
+// shellWord is one shell-tokenized word with quoting metadata.
+type shellWord struct {
+	text        string
+	fullyQuoted bool // true when every byte came from quotes or backslash escapes
+}
+
+// shellWords splits one simple sub-command on unquoted blanks, honoring single
+// quotes, double quotes, and backslash escapes. ok is false on unbalanced quotes
+// or a trailing backslash.
+func shellWords(s string) ([]shellWord, bool) {
+	var words []shellWord
+	i := 0
+	for i < len(s) {
+		for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+			i++
+		}
+		if i >= len(s) {
+			break
+		}
+		var b strings.Builder
+		unquoted := false
+		for i < len(s) && s[i] != ' ' && s[i] != '\t' {
+			switch s[i] {
+			case '\'':
+				j := strings.IndexByte(s[i+1:], '\'')
+				if j < 0 {
+					return nil, false
+				}
+				b.WriteString(s[i+1 : i+1+j])
+				i += j + 2
+			case '"':
+				i++
+				closed := false
+				for i < len(s) {
+					if s[i] == '"' {
+						i++
+						closed = true
+						break
+					}
+					if s[i] == '\\' && i+1 < len(s) {
+						next := s[i+1]
+						// Inside double quotes POSIX sh only escapes \, ", $, `.
+						if next == '\\' || next == '"' || next == '$' || next == '`' {
+							b.WriteByte(next)
+							i += 2
+							continue
+						}
+					}
+					b.WriteByte(s[i])
+					i++
+				}
+				if !closed {
+					return nil, false
+				}
+			case '\\':
+				if i+1 >= len(s) {
+					return nil, false
+				}
+				b.WriteByte(s[i+1])
+				i += 2
+			default:
+				unquoted = true
+				b.WriteByte(s[i])
+				i++
+			}
+		}
+		words = append(words, shellWord{text: b.String(), fullyQuoted: !unquoted})
+	}
+	return words, true
+}
+
+func wordTexts(words []shellWord) []string {
+	out := make([]string, len(words))
+	for i, w := range words {
+		out[i] = w.text
+	}
+	return out
 }
 
 // SafeCommand reports whether one sub-command can run without approval: every
@@ -39,11 +118,15 @@ var safePrograms = map[string]bool{
 // root is the workspace root; paths inside it are not "outside". Empty means
 // only the scratch locations (see ScratchPath) are exempt.
 func SafeCommand(command, root string) bool {
-	words := strings.Fields(command)
-	if len(words) == 0 {
+	return safeCommandAt(command, root, root)
+}
+
+func safeCommandAt(command, root, cwd string) bool {
+	words, ok := shellWords(command)
+	if !ok || len(words) == 0 {
 		return false
 	}
-	return safeWords(words) && !crossesProtectedPath(words, root)
+	return safeWords(wordTexts(words)) && !crossesProtectedPath(words, root, cwd)
 }
 
 // safeWords applies the program list and the per-program option checks.
@@ -64,6 +147,15 @@ func safeWords(words []string) bool {
 		return !slices.ContainsFunc(words, func(a string) bool {
 			return a == "-o" || a == "--output" ||
 				strings.HasPrefix(a, "--output=") || (strings.HasPrefix(a, "-o") && a != "-o")
+		})
+	case "file":
+		// -C/--compile writes a compiled magic file; -z/-Z/--uncompress invokes
+		// a decompressor.
+		return !slices.ContainsFunc(words[1:], func(a string) bool {
+			if strings.HasPrefix(a, "--") {
+				return a == "--compile" || a == "--uncompress" || a == "--uncompress-noreport"
+			}
+			return strings.HasPrefix(a, "-") && strings.ContainsAny(a[1:], "CzZ")
 		})
 	case "find":
 		// Options that execute a command, delete a match, or write path names
@@ -158,6 +250,8 @@ func safeGitCommand(words []string) bool {
 		return gitTagIsListing(args)
 	case "remote":
 		return gitRemoteIsListing(args)
+	case "config":
+		return gitConfigIsReadOnly(args)
 	case "grep":
 		// -O / --open-files-in-pager runs a command on the matching files.
 		return !slices.ContainsFunc(args, func(a string) bool {
@@ -168,12 +262,59 @@ func safeGitCommand(words []string) bool {
 }
 
 // gitReadOnlySubcommands are the git subcommands that only query the
-// repository. branch, tag and remote also create and delete, so their flags are
+// repository. branch, tag, remote and config also mutate, so their flags are
 // checked separately.
 var gitReadOnlySubcommands = []string{
-	"status", "log", "diff", "show", "branch", "tag", "remote", "ls-files",
+	"status", "log", "diff", "show", "branch", "tag", "remote", "config", "ls-files",
 	"ls-tree", "for-each-ref", "rev-parse", "rev-list", "blame", "grep",
 	"describe", "merge-base", "shortlog", "cat-file",
+}
+
+// gitConfigIsReadOnly reports whether `git config` is strictly querying config
+// (explicit --list/-l/--get/--get-all/--get-regexp/--get-urlmatch) with only
+// read-only flags and no --file/-f redirect to an arbitrary file.
+func gitConfigIsReadOnly(args []string) bool {
+	mode := ""
+	positional := 0
+	for _, arg := range args {
+		switch {
+		case arg == "-l" || arg == "--list":
+			if mode != "" && mode != "list" {
+				return false
+			}
+			mode = "list"
+		case arg == "--get" || arg == "--get-all" || arg == "--get-regexp":
+			if mode != "" {
+				return false
+			}
+			mode = "get"
+		case arg == "--get-urlmatch":
+			if mode != "" {
+				return false
+			}
+			mode = "urlmatch"
+		case slices.Contains([]string{
+			"--show-origin", "--show-scope", "--name-only", "--null", "-z",
+			"--includes", "--no-includes", "--local", "--global", "--system", "--worktree",
+			"--bool", "--int", "--bool-or-int", "--path", "--expiry-date", "--fixed-value",
+		}, arg):
+		case strings.HasPrefix(arg, "--type=") || strings.HasPrefix(arg, "--default="):
+		case strings.HasPrefix(arg, "-"):
+			return false
+		default:
+			positional++
+		}
+	}
+	switch mode {
+	case "list":
+		return positional == 0
+	case "get":
+		return positional == 1 || positional == 2
+	case "urlmatch":
+		return positional == 2
+	default:
+		return false
+	}
 }
 
 // gitTagIsListing reports whether `git tag` is listing rather than creating or
@@ -338,17 +479,200 @@ func validSedRange(arg string) bool {
 // A read-only program is approved here without the sandbox another agent would
 // be running it in, so naming one of these still has to reach the user rather
 // than read a secret or escape the workspace unasked.
-func crossesProtectedPath(words []string, root string) bool {
+func crossesProtectedPath(words []shellWord, root, cwd string) bool {
+	if cwd == "" {
+		cwd = root
+	}
+	name := programName(words[0].text)
 	// A bare `cd` (or `cd -`) leaves the workspace without naming a path.
-	if programName(words[0]) == "cd" && (len(words) == 1 || words[1] == "-") {
+	if name == "cd" && (len(words) == 1 || words[1].text == "-") {
 		return true
 	}
+	// echo and printf never open files; fully quoted arguments cannot even
+	// expand globs or tilde, so only unquoted arguments are inspected.
+	if name == "echo" || name == "printf" {
+		for _, w := range words[1:] {
+			if w.fullyQuoted || w.text == "" || strings.HasPrefix(w.text, "-") {
+				continue
+			}
+			if EnvFile(w.text) || escapesWorkspaceAt(w.text, root, cwd) {
+				return true
+			}
+		}
+		return false
+	}
+	// grep, rg, and git grep take a search regex (not a file path) as their
+	// pattern argument; inspect only file arguments and -f/--file values.
+	if name == "grep" || name == "rg" {
+		return searchArgsCrossProtectedPath(name, words[1:], root, cwd)
+	}
+	if name == "git" {
+		texts := wordTexts(words)
+		if idx, sub, ok := findGitSubcommand(texts, []string{"grep"}); ok && sub == "grep" {
+			// Still check any global options before `grep` (e.g. -C /etc).
+			for _, w := range words[1:idx] {
+				if w.text == "" || strings.HasPrefix(w.text, "-") {
+					continue
+				}
+				if EnvFile(w.text) || escapesWorkspaceAt(w.text, root, cwd) {
+					return true
+				}
+			}
+			return searchArgsCrossProtectedPath("grep", words[idx+1:], root, cwd)
+		}
+	}
 	for _, w := range words[1:] {
-		arg := strings.Trim(w, `"'`)
+		arg := w.text
 		if arg == "" || strings.HasPrefix(arg, "-") {
 			continue
 		}
-		if EnvFile(arg) || escapesWorkspace(arg, root) {
+		if EnvFile(arg) || escapesWorkspaceAt(arg, root, cwd) {
+			return true
+		}
+	}
+	return false
+}
+
+// searchArgsCrossProtectedPath checks only the file-path arguments of grep / rg
+// (including -f/--file and rg's --ignore-file), skipping regex patterns and
+// non-path option values so `grep -rn "process.env" .` or `grep -rn "/update" .`
+// is not mistaken for opening `.env` or `/update`.
+func searchArgsCrossProtectedPath(prog string, args []shellWord, root, cwd string) bool {
+	checkPath := func(p string) bool {
+		return p != "" && (EnvFile(p) || escapesWorkspaceAt(p, root, cwd))
+	}
+	hasPattern := false
+	afterDash := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i].text
+		if !afterDash {
+			if arg == "--" {
+				afterDash = true
+				continue
+			}
+			if strings.HasPrefix(arg, "--") {
+				if val, ok := strings.CutPrefix(arg, "--file="); ok {
+					hasPattern = true
+					if checkPath(val) {
+						return true
+					}
+					continue
+				}
+				if prog == "rg" {
+					if val, ok := strings.CutPrefix(arg, "--ignore-file="); ok {
+						if checkPath(val) {
+							return true
+						}
+						continue
+					}
+				}
+				if arg == "--file" {
+					hasPattern = true
+					if i+1 < len(args) {
+						i++
+						if checkPath(args[i].text) {
+							return true
+						}
+					}
+					continue
+				}
+				if prog == "rg" && arg == "--ignore-file" {
+					if i+1 < len(args) {
+						i++
+						if checkPath(args[i].text) {
+							return true
+						}
+					}
+					continue
+				}
+				if arg == "--regexp" {
+					hasPattern = true
+					i++ // skip pattern value
+					continue
+				}
+				if strings.HasPrefix(arg, "--regexp=") {
+					hasPattern = true
+					continue
+				}
+				if searchLongFlagTakesValue(prog, arg) {
+					i++ // skip non-path option value
+				}
+				continue
+			}
+			if strings.HasPrefix(arg, "-") && len(arg) > 1 {
+				// Handle short options and clusters like -rn, -ePAT, -fFILE, -A8.
+				flags := arg[1:]
+				for j := 0; j < len(flags); j++ {
+					ch := flags[j]
+					if ch == 'e' {
+						hasPattern = true
+						if j == len(flags)-1 {
+							i++ // next word is the pattern
+						}
+						break
+					}
+					if ch == 'f' {
+						hasPattern = true
+						if j < len(flags)-1 {
+							if checkPath(flags[j+1:]) {
+								return true
+							}
+						} else if i+1 < len(args) {
+							i++
+							if checkPath(args[i].text) {
+								return true
+							}
+						}
+						break
+					}
+					if searchShortFlagTakesValue(prog, ch) {
+						if j == len(flags)-1 {
+							i++ // next word is the non-path option value
+						}
+						break
+					}
+				}
+				continue
+			}
+		}
+		if !hasPattern {
+			hasPattern = true
+			continue // first positional arg is the regex pattern
+		}
+		if checkPath(arg) {
+			return true
+		}
+	}
+	return false
+}
+
+func searchShortFlagTakesValue(prog string, ch byte) bool {
+	switch ch {
+	case 'A', 'B', 'C', 'm', 'd', 'D':
+		return true
+	}
+	if prog == "rg" {
+		switch ch {
+		case 'g', 't', 'T', 'M', 'j', 'E', 'r':
+			return true
+		}
+	}
+	return false
+}
+
+func searchLongFlagTakesValue(prog, arg string) bool {
+	switch arg {
+	case "--max-count", "--include", "--exclude", "--exclude-dir",
+		"--label", "--color", "--colour", "--directories", "--devices",
+		"--binary-files", "--after-context", "--before-context", "--context":
+		return true
+	}
+	if prog == "rg" {
+		switch arg {
+		case "--glob", "--iglob", "--type", "--type-not", "--type-add",
+			"--max-columns", "--max-depth", "--colors", "--threads", "--encoding",
+			"--context-separator", "--field-context-separator", "--field-match-separator",
+			"--path-separator", "--replace", "--sort", "--sortr", "--engine":
 			return true
 		}
 	}
@@ -359,8 +683,15 @@ func crossesProtectedPath(words []string, root string) bool {
 // outside the workspace — the reads a human always sees, whatever else approves
 // the command. root is the workspace root.
 func ProtectedPath(command, root string) bool {
-	words := strings.Fields(command)
-	return len(words) > 0 && crossesProtectedPath(words, root)
+	return protectedPathAt(command, root, root)
+}
+
+func protectedPathAt(command, root, cwd string) bool {
+	words, ok := shellWords(command)
+	if !ok {
+		return true
+	}
+	return len(words) > 0 && crossesProtectedPath(words, root, cwd)
 }
 
 // tokenSplit cuts text at whitespace, quotes, and the punctuation that surrounds
@@ -383,18 +714,132 @@ func ProtectedText(command, root string) bool {
 			return true
 		}
 	}
-	for _, tok := range strings.FieldsFunc(command, tokenSplit) {
+	heredocs := heredocRanges(command)
+	for i := 0; i < len(command); {
+		for i < len(command) && tokenSplit(rune(command[i])) {
+			i++
+		}
+		start := i
+		for i < len(command) && !tokenSplit(rune(command[i])) {
+			i++
+		}
+		if start == i {
+			break
+		}
+		tok := command[start:i]
 		if tok == "/" || strings.HasPrefix(tok, "-") || strings.HasPrefix(tok, "//") {
 			continue // an operator, a flag, or the slashes of a URL
 		}
 		if strings.HasPrefix(tok, "/") && !rootDirExists(tok) {
 			continue // `</script>`, `x/3600`: no such directory, nothing to read
 		}
-		if EnvFile(tok) || escapesWorkspace(tok, root) {
+		// Inside a here-doc body, a bare unquoted `..` (e.g. `"{start} .. {end}"`)
+		// is prose or range syntax, not a path; `'..'`, `".."`, and `../x` still check.
+		if tok == ".." && inRanges(start, heredocs) && !quotedSpan(command, start, i) {
+			continue
+		}
+		if !isCodeEnvAccess(tok) && EnvFile(tok) {
+			return true
+		}
+		if escapesWorkspace(tok, root) {
 			return true
 		}
 	}
 	return false
+}
+
+// isCodeEnvAccess reports runtime environment property accesses in code that end
+// in `.env` (like JS `process.env` or `import.meta.env`), which are not dotenv
+// filenames.
+func isCodeEnvAccess(tok string) bool {
+	switch tok {
+	case "process.env", "import.meta.env", "Bun.env", "Deno.env", "os.env", "sys.env":
+		return true
+	}
+	return false
+}
+
+type byteRange struct{ start, end int }
+
+// heredocRanges locates the byte ranges of here-doc bodies in command.
+func heredocRanges(command string) []byteRange {
+	var ranges []byteRange
+	lines := strings.SplitAfter(command, "\n")
+	offset := 0
+	var pending []struct {
+		delim    string
+		stripTab bool
+	}
+	for _, line := range lines {
+		lineStart := offset
+		offset += len(line)
+		trimmedLine := strings.TrimRight(line, "\r\n")
+		if len(pending) > 0 {
+			cur := pending[0]
+			check := trimmedLine
+			if cur.stripTab {
+				check = strings.TrimLeft(check, "\t")
+			}
+			if check == cur.delim {
+				pending = pending[1:]
+				continue
+			}
+			ranges = append(ranges, byteRange{lineStart, offset})
+			continue
+		}
+		// Scan for `<<` / `<<-` delimiters on this shell line.
+		for j := 0; j+1 < len(trimmedLine); j++ {
+			if trimmedLine[j] != '<' || trimmedLine[j+1] != '<' {
+				continue
+			}
+			if j+2 < len(trimmedLine) && trimmedLine[j+2] == '<' {
+				j += 2 // here-string `<<<`, no body lines
+				continue
+			}
+			k := j + 2
+			stripTab := false
+			if k < len(trimmedLine) && trimmedLine[k] == '-' {
+				stripTab = true
+				k++
+			}
+			for k < len(trimmedLine) && (trimmedLine[k] == ' ' || trimmedLine[k] == '\t') {
+				k++
+			}
+			var delim strings.Builder
+			for k < len(trimmedLine) && !strings.ContainsRune(" \t;&|<>()", rune(trimmedLine[k])) {
+				if trimmedLine[k] == '\'' || trimmedLine[k] == '"' || trimmedLine[k] == '\\' {
+					k++
+					continue
+				}
+				delim.WriteByte(trimmedLine[k])
+				k++
+			}
+			if delim.Len() > 0 {
+				pending = append(pending, struct {
+					delim    string
+					stripTab bool
+				}{delim.String(), stripTab})
+			}
+			j = k
+		}
+	}
+	return ranges
+}
+
+func inRanges(pos int, ranges []byteRange) bool {
+	for _, r := range ranges {
+		if pos >= r.start && pos < r.end {
+			return true
+		}
+	}
+	return false
+}
+
+func quotedSpan(s string, start, end int) bool {
+	if start == 0 || end >= len(s) {
+		return false
+	}
+	return (s[start-1] == '\'' && s[end] == '\'') || (s[start-1] == '"' && s[end] == '"')
 }
 
 // rootDirExists reports whether the first component of the absolute path tok is
@@ -415,7 +860,14 @@ func rootDirExists(tok string) bool {
 // (`~/Developer/app/x` in the app's own workspace). ScratchPath locations never
 // count as outside.
 func escapesWorkspace(arg, root string) bool {
-	arg = expandHome(arg, root)
+	return escapesWorkspaceAt(arg, root, root)
+}
+
+func escapesWorkspaceAt(arg, root, cwd string) bool {
+	if cwd == "" {
+		cwd = root
+	}
+	arg = expandHome(arg, cwd)
 	if arg == "" {
 		return true // `~other`: someone else's home
 	}
@@ -426,10 +878,7 @@ func escapesWorkspace(arg, root string) bool {
 	if !slices.Contains(strings.Split(filepath.ToSlash(arg), "/"), "..") {
 		return false
 	}
-	// Resolve against the root: `a/../b` stays inside, `../b` does not. A `cd`
-	// earlier in the command only makes the real position deeper, so this never
-	// calls an escape inside.
-	return root == "" || !within(filepath.Join(root, arg), root)
+	return root == "" || !within(filepath.Join(cwd, arg), root)
 }
 
 // expandHome rewrites a leading ~, $HOME, ${HOME} to the home directory, and

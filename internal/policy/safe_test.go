@@ -40,9 +40,19 @@ func TestSafeCommand(t *testing.T) {
 		"ls", "ls -la", "/bin/ls -la", "cat go.mod", "head -30 go.mod",
 		"tail -5 f.log", "echo hello", "pwd", "wc -l", "grep -rn foo .",
 		"nl -nrz Cargo.toml", "base64", "base64 -w0 f",
-		"find . -name file.txt", "sed -n 1,5p file.txt", "sed -n 10p",
+		"find . -name file.txt", "sed -n 1,5p file.txt", "sed -n '1,80p' file.txt", `sed -n "1,80p" file.txt`, "sed -n 10p",
 		"git status", "git branch", "git branch --show-current",
 		"git log -p -1", "git diff --stat", "git show HEAD",
+		"type go", "file go.mod", "file -b go.mod",
+		"git config --list", "git config -l --show-origin", "git config --get user.name", "git config --get-regexp '^core\\.'",
+		`grep -rn "run /update\|Update to the latest" --include=*.md .`,
+		`grep -rn "process.env" src/index.ts`,
+		`grep -rn "\.env" src/index.ts`,
+		`grep -e "process.env" -e "/update" src/index.ts`,
+		`rg -n "process.env" src/`,
+		`git grep -n "process.env" internal/`,
+		`echo "== ~/.gitconfig =="`,
+		`printf '%s\n' "== /etc/passwd =="`,
 	}
 	for _, c := range safe {
 		if !SafeCommand(c, "/work") {
@@ -63,6 +73,13 @@ func TestSafeCommand(t *testing.T) {
 		"git branch new-branch", "git log --output=x", "git -C. status",
 		"git --git-dir=/tmp/r status", "git -c user.name=x status",
 		"git diff --ext-diff", "git show --textconv",
+		"git config user.name foo", "git config user.name", "git config --global --unset core.pager",
+		"git config --global --remove-section split-diffs", "git config --list --file /etc/passwd",
+		"git config -l --unset foo",
+		"file -C", "file --compile", "file -z foo.gz", "file -bz foo.gz",
+		"grep -rn secret .env", "grep -f .env foo.txt", "grep --file=.env foo.txt", "grep -rnf .env foo.txt",
+		"grep -rn /update /etc/passwd", "rg -n Foo /etc/passwd", "rg --ignore-file /etc/hosts Foo .",
+		"git grep -n foo ..", "echo ~/.ssh/*",
 	}
 	for _, c := range unsafe {
 		if SafeCommand(c, "/work") {
@@ -249,6 +266,9 @@ func TestProtectedText(t *testing.T) {
 		"cat config/.env > out",
 		"node -e \"require('fs').readFileSync('/etc/passwd')\"",
 		"python3 -c \"print(open('/etc/hosts').read())\" > out.txt",
+		"python3 - <<'PY'\nimport os\nos.listdir('..')\nPY",
+		"cd .. && cat x > out.txt",
+		"cat secrets.env > out.txt",
 		"make $(cat ~/.ssh/config)",
 		"cat $HOME/.zshrc > x",
 		"cat ../secret > x",
@@ -278,6 +298,10 @@ func TestProtectedText(t *testing.T) {
 		"echo $(git rev-parse --show-toplevel)",
 		// slashes in markup and arithmetic are not paths
 		"python3 - <<'PY'\nimport re\nh=re.sub(r'<script.*?</script>','',open('a.html').read())\nprint(h.count('</style>'), 7200/3600, (a-b)/3600)\nPY",
+		// prose `..` in here-docs and runtime `process.env` access are not protected paths
+		"cat > probe.py <<'EOF'\nprint(f\"{start} .. {endd}\")\nEOF",
+		"node -e \"console.log(process.env['NODE_ENV'])\" > out.txt",
+		"python3 - <<'PY'\nprint('import.meta.env', process.env)\nPY",
 		"cd ~/Developer/zeta; make build 2>&1 | tail",
 	}
 	for _, c := range free {
@@ -308,13 +332,39 @@ func TestPolicyRootMakesWorkspacePathsInside(t *testing.T) {
 		"go doc fmt && go version":       Allow,
 		"cd":                             Ask,
 		"go test ./... && git remote -v": Ask,
-		// `cd` is not tracked, so a climbing path is judged from the root: stricter
-		// than the shell, never looser.
-		"cd /work/app/src && cat ../x":    Ask,
+		// In-workspace `cd` is tracked across `&&` so climbing back toward root
+		// stays inside, while climbing past root or across `||`/`|` still asks.
+		"cd /work/app/src && cat ../x":    Allow,
 		"cd /work/app/src && cat ../../x": Ask,
+		"cd /work/app/src || cat ../x":    Ask,
+		"cd /work/app/src | cat ../x":     Ask,
+		"cd /work/app/src; cat ../x":      Ask, // virtual root cannot verify dir exists across `;`
 	} {
 		if got := p.Evaluate(Match{Tool: "bash", Command: command}); got != want {
 			t.Errorf("Evaluate(%q) = %v, want %v", command, got, want)
+		}
+	}
+	// On a real directory tree, verified in-workspace `cd` also survives `;`,
+	// while a symlink escaping the workspace does not advance cwd.
+	realRoot := t.TempDir()
+	outside := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(realRoot, "apps", "api"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(realRoot, "apps", "escape")); err != nil {
+		t.Fatal(err)
+	}
+	rp := Policy{Root: realRoot}
+	for command, want := range map[string]Outcome{
+		"cd apps/api && ls ../../README.md":         Allow,
+		"cd apps/api && ls ../../../etc":            Ask,
+		"cd apps/api && ls .; cd ../.. && ls .":     Allow,
+		"cd apps/escape && ls ../passwd":            Ask,
+		"cd apps/nonexistent && ls .; cd ../..":     Ask,
+		"cd apps/api && false || cat ../secret.txt": Ask,
+	} {
+		if got := rp.Evaluate(Match{Tool: "bash", Command: command}); got != want {
+			t.Errorf("real Evaluate(%q) = %v, want %v", command, got, want)
 		}
 	}
 	// Without the root the same absolute path is outside.

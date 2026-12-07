@@ -55,14 +55,14 @@ Edit/write/read paths resolve relative to the workspace root, but absolute paths
 
 A command that only reads and reports runs without a prompt: there is nothing to approve. `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `find`, `sed -n`, `sort`, `diff`, `jq`, `base64`, `command -v`, and the read-only forms of `git` and `go` are recognised, including their flags — `head -30 go.mod` and `ls -la` never ask.
 
-- `git`: `status`, `log`, `diff`, `show`, `blame`, `grep`, `describe`, `rev-parse`, `rev-list`, `merge-base`, `shortlog`, `cat-file`, `ls-files`, `ls-tree`, `for-each-ref`, and the listing forms of `branch` (`--show-current`, `-a`, …), `tag` (`--list`) and `remote` (`-v`, `get-url`).
+- `git`: `status`, `log`, `diff`, `show`, `blame`, `grep`, `describe`, `rev-parse`, `rev-list`, `merge-base`, `shortlog`, `cat-file`, `ls-files`, `ls-tree`, `for-each-ref`, and the read-only forms of `branch` (`--show-current`, `-a`, …), `tag` (`--list`), `remote` (`-v`, `get-url`), and `config` (`--list`, `--get`, `--get-all`, `--get-regexp`, `--get-urlmatch`).
 - `go`: `version`, `doc`, `list`, and `env` (read-only).
 
 The recognition is per flag, not per program. `find -exec`, `rg --pre`, `sed -i`, `sort -o`, `base64 -o`, `git log --output`, `git grep -O`, `git tag v1`, `git remote add`, `go env -w`, `go list -toolexec`, and `git -c` all run another command or write a file, so those still ask.
 
 Two things keep the shortcut honest, because zeta runs shell commands unsandboxed:
 
-- **A path outside the workspace still asks.** `cat /etc/passwd`, `head -5 ../notes`, `ls /var/log`. Read-only or not, the prompt is where you see it. A path that resolves inside the workspace is inside however it is written (`~/Developer/app/x` in the app's own workspace), and scratch space (`/tmp`, the Go module cache) counts as inside too. `cd` with no argument leaves the workspace and asks. A `..` is judged from the workspace root, since `cd` is not followed: stricter than the shell, never looser.
+- **A path outside the workspace still asks.** `cat /etc/passwd`, `head -5 ../notes`, `ls /var/log`. Read-only or not, the prompt is where you see it. A path that resolves inside the workspace is inside however it is written (`~/Developer/app/x` in the app's own workspace), and scratch space (`/tmp`, the Go module cache) counts as inside too. `cd` with no argument leaves the workspace and asks. In-workspace `cd` is tracked across `&&` chains (and across `;` when the directory exists inside the workspace without symlinks escaping it), so `cd apps/api && ls ../../README.md` stays inside while `cd apps/api && ls ../../../etc` still asks.
 - **A dotenv secret still asks.** `cat .env`, `head -30 .env.local`, `grep -r x secrets.env`.
 
 An allow rule can still cover these: approving `cat .env` writes a rule for exactly that command. Deciding a path is safe is yours to make explicitly, not the fallback's.
@@ -125,7 +125,7 @@ Two backends, chosen in `/config` (or by `backend` in the config):
 
 Having a Jev key does not switch backends: commands go to Jev only when you choose it. Choose **Off** in `/config` (or set `"disabled": true`) to be asked about every unsettled command.
 
-Either way the command, its unsettled parts, the git branch, the working directory and your latest message (capped at 1000 characters) are sent to that backend. Your message is the only text treated as trusted: a command that goes beyond what it asked for is pushed toward a riskier label. Turn it off if you are not comfortable with that.
+Either way the command, its unsettled parts, the git branch, the working directory and your recent messages (capped at 1000 characters) are sent to that backend. Your message is the only text treated as trusted: a command that goes beyond what it asked for is pushed toward a riskier label. Turn it off if you are not comfortable with that.
 
 ## Remembered rules
 

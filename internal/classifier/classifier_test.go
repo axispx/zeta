@@ -150,7 +150,10 @@ func TestJevRequestAndReply(t *testing.T) {
 }
 
 func TestFactsCarryUserRequest(t *testing.T) {
-	facts := Request{Command: "ls", UserRequest: "  fix the \"parser\"\nthen test  "}.Facts()
+	facts := Request{Command: "ls", Cwd: "/work/app", UserRequest: "  fix the \"parser\"\nthen test  "}.Facts()
+	if !strings.Contains(facts, `cwd: "/work/app"`) {
+		t.Errorf("facts missing cwd:\n%s", facts)
+	}
 	if !strings.Contains(facts, `user_request: "fix the \"parser\"\nthen test"`) {
 		t.Errorf("facts:\n%s", facts)
 	}

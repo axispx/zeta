@@ -2,8 +2,11 @@ package harness
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/axispx/zeta/internal/ai"
 	"github.com/axispx/zeta/internal/config"
 	"github.com/axispx/zeta/internal/permission"
 	"github.com/axispx/zeta/internal/policy"
@@ -35,7 +38,7 @@ func TestReviewRequest(t *testing.T) {
 		t.Fatal("a splittable command with a pending part should be reviewed")
 	}
 	if req.Command != "go test ./... && make build 2>&1 | tail -5" || len(req.Pending) != 1 || req.Pending[0] != "make build" ||
-		req.Workdir != "sub" || req.Branch != "main" {
+		req.Cwd != "/work/sub" || req.Workdir != "sub" || req.Branch != "main" {
 		t.Fatalf("request = %+v", req)
 	}
 
@@ -102,5 +105,32 @@ func TestReviewerFollowsConfig(t *testing.T) {
 	s.Cfg.Review = config.ReviewConfig{Disabled: true, Backend: config.ReviewBackendJev, JevAPIKey: "k"}
 	if s.Reviewer() != nil {
 		t.Fatal("disabled review must not build a reviewer")
+	}
+}
+
+func TestReviewRequestContextAndCD(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "apps", "api"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &Session{
+		WS:    workspace.Context{Abs: root, Branch: "main"},
+		Rules: permission.NewRules(policy.Policy{Root: root}),
+		History: []ai.Message{
+			{Role: ai.RoleUser, Text: "can you drive rex?"},
+			{Role: ai.RoleAssistant, Text: "sure"},
+			{Role: ai.RoleUser, Text: "run another command in that pane"},
+		},
+	}
+	req, ok := s.ReviewRequest(tools.Bash, bashCall("cd apps/api && npx tsx test/a.test.ts; cd ../.. && npx eslint apps/api/a.ts", ""))
+	if !ok {
+		t.Fatal("in-workspace cd chain returning to root should be reviewed, not blocked as outside")
+	}
+	if req.Cwd != root {
+		t.Errorf("cwd = %q, want %q", req.Cwd, root)
+	}
+	wantUser := "can you drive rex?\nrun another command in that pane"
+	if req.UserRequest != wantUser {
+		t.Errorf("user_request = %q, want %q", req.UserRequest, wantUser)
 	}
 }

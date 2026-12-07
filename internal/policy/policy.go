@@ -2,6 +2,8 @@ package policy
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -46,14 +48,31 @@ type Rule struct {
 // than split.
 const opaqueMeta = "$`(){}"
 
+type segment struct {
+	cmd string
+	sep string // separator following this segment: "&&", "||", "|", "|&", "&", ";", "\n", or ""
+}
+
 // segments splits command on its top-level separators — `;`, `&&`, `||`, `|`,
 // `|&`, `&`, and newlines — returning the trimmed sub-commands a shell would
 // run, in order. ok is false when command is not a plain sequence: empty, a
 // dangling piece (`a ;; b`), unbalanced quotes, or redirection / substitution /
 // subshell syntax. Callers then match the string as one unit.
 func segments(command string) ([]string, bool) {
+	segs, ok := splitSegments(command)
+	if !ok {
+		return nil, false
+	}
+	out := make([]string, len(segs))
+	for i, s := range segs {
+		out[i] = s.cmd
+	}
+	return out, true
+}
+
+func splitSegments(command string) ([]segment, bool) {
 	var (
-		segs []string
+		segs []segment
 		cur  strings.Builder
 		// dangling is true while the command is still waiting for the piece an
 		// operator promised: `ls && ` is not a command yet.
@@ -67,14 +86,14 @@ func segments(command string) ([]string, bool) {
 		}
 	}
 	// flush closes the current sub-command, reporting false for an empty piece.
-	flush := func() bool {
+	flush := func(sep string) bool {
 		s := strings.TrimSpace(cur.String())
 		cur.Reset()
 		dangling = false
 		if s == "" {
 			return false
 		}
-		segs = append(segs, stripWrappers(s))
+		segs = append(segs, segment{cmd: stripWrappers(s), sep: sep})
 		return true
 	}
 	for i := 0; i < len(command); i++ {
@@ -102,7 +121,7 @@ func segments(command string) ([]string, bool) {
 			put(command[i : i+2])
 			i++
 		case ';', '\n', '\r':
-			if !flush() {
+			if !flush(string(c)) {
 				return nil, false
 			}
 		case '<', '>':
@@ -122,14 +141,16 @@ func segments(command string) ([]string, bool) {
 				i = end - 1
 				break
 			}
-			if !flush() {
+			sep := string(c)
+			// Consume the doubled operator (`&&`, `||`, `|&`) so it splits once.
+			if i+1 < len(command) && (command[i+1] == c || (c == '|' && command[i+1] == '&')) {
+				sep = command[i : i+2]
+				i++
+			}
+			if !flush(sep) {
 				return nil, false
 			}
 			dangling = true
-			// Consume the doubled operator (`&&`, `||`, `|&`) so it splits once.
-			if i+1 < len(command) && (command[i+1] == c || (c == '|' && command[i+1] == '&')) {
-				i++
-			}
 		default:
 			if strings.IndexByte(opaqueMeta, c) >= 0 {
 				return nil, false
@@ -140,7 +161,7 @@ func segments(command string) ([]string, bool) {
 	// A trailing separator ends the last command only for `;` and newline: a
 	// dangling `&&` leaves the shell waiting for the rest of the command.
 	if strings.TrimSpace(cur.String()) != "" {
-		flush()
+		flush("")
 	}
 	if dangling || len(segs) == 0 {
 		return nil, false
@@ -275,14 +296,103 @@ func CommandPrefixMatch(prefix, command string) bool {
 	return command == prefix || strings.HasPrefix(command, prefix+" ")
 }
 
+// cwdTracker follows unambiguous in-workspace `cd` commands across a split
+// chain so `cd apps/api && ls ../../pnpm-lock.yaml` is judged from `apps/api`
+// rather than treated as climbing above the workspace root. It never loosens
+// past what the shell guarantees: piped or `||`-guarded `cd` does not advance,
+// `||` resets back to root, and when root exists on disk, symlinks are resolved
+// so a symlinked subdir cannot smuggle a `..` escape.
+type cwdTracker struct {
+	root     string
+	cwd      string
+	verified bool // true when cwd was verified as a real dir under root on disk
+}
+
+func newCwdTracker(root string) cwdTracker {
+	return cwdTracker{root: root, cwd: root, verified: true}
+}
+
+func (t *cwdTracker) advance(seg segment) {
+	if t.root == "" {
+		return
+	}
+	// Pipes and background jobs run in subshells: a `cd` inside one does not
+	// change the outer shell's directory.
+	if seg.sep == "|" || seg.sep == "|&" || seg.sep == "&" {
+		return
+	}
+	// `||` runs the next segment only on failure, so an earlier `cd` may not
+	// have happened.
+	if seg.sep == "||" {
+		t.cwd = t.root
+		t.verified = true
+		return
+	}
+	if words, ok := shellWords(seg.cmd); ok && len(words) > 0 && programName(words[0].text) == "cd" {
+		if next, ver, ok := resolveInWorkspaceCD(t.root, t.cwd, words[1:]); ok {
+			t.cwd = next
+			t.verified = ver
+		} else {
+			t.cwd = t.root
+			t.verified = true
+		}
+	}
+	// Across `;` or newline, only keep a tracked subdir if we verified on disk
+	// that it exists (otherwise a failed `cd` would leave the shell at root).
+	if (seg.sep == ";" || seg.sep == "\n" || seg.sep == "\r") && !t.verified {
+		t.cwd = t.root
+		t.verified = true
+	}
+}
+
+// resolveInWorkspaceCD resolves `cd <dir>` relative to cwd and returns ok true
+// only when the destination stays inside root (and, when root exists on disk,
+// points to an existing real directory inside root after resolving symlinks).
+func resolveInWorkspaceCD(root, cwd string, args []shellWord) (next string, verified bool, ok bool) {
+	if len(args) > 0 && args[0].text == "--" {
+		args = args[1:]
+	}
+	if len(args) != 1 {
+		return "", false, false
+	}
+	arg := args[0].text
+	if arg == "" || arg == "-" || strings.HasPrefix(arg, "-") {
+		return "", false, false
+	}
+	arg = expandHome(arg, cwd)
+	if arg == "" {
+		return "", false, false
+	}
+	if filepath.IsAbs(arg) {
+		next = filepath.Clean(arg)
+	} else {
+		next = filepath.Clean(filepath.Join(cwd, arg))
+	}
+	if !within(next, root) {
+		return "", false, false
+	}
+	if realRoot, err := filepath.EvalSymlinks(root); err == nil {
+		realNext, err := filepath.EvalSymlinks(next)
+		if err != nil {
+			return "", false, false
+		}
+		fi, err := os.Stat(realNext)
+		if err != nil || !fi.IsDir() || !within(realNext, realRoot) {
+			return "", false, false
+		}
+		return next, true, true
+	}
+	return next, false, true
+}
+
 // partOutcome is the verdict for one sub-command: the rules first, then the
 // read-only shortcut. Evaluate and RememberRule both go through it so the
 // decision and the rule offered for it cannot disagree.
-func (p Policy) partOutcome(tool, part string) Outcome {
+func (p Policy) partOutcome(tool, part, cwd string) Outcome {
 	if out := p.evaluateOne(Match{Tool: tool, Command: part}); out != Ask {
 		return out
 	}
-	if SafeCommand(part, p.Root) {
+	if safeCommandAt(part, p.Root, cwd) {
 		return Allow
 	}
 	return Ask
@@ -294,16 +404,32 @@ func (p Policy) partOutcome(tool, part string) Outcome {
 // there are no parts to name. An empty result with ok true means every part
 // already runs.
 func (p Policy) Pending(tool, command string) (parts []string, ok bool) {
-	all, ok := segments(strings.TrimSpace(command))
+	parts, _, ok = p.ReviewParts(tool, command, p.Root)
+	return parts, ok
+}
+
+// ReviewParts returns the sub-commands of command that still need a decision
+// and reports whether any pending sub-command crosses a protected path (using
+// tracked in-workspace `cd` context). ok is false when command cannot be split.
+func (p Policy) ReviewParts(tool, command, root string) (parts []string, protected bool, ok bool) {
+	if p.Root == "" {
+		p.Root = root
+	}
+	segs, ok := splitSegments(strings.TrimSpace(command))
 	if !ok {
-		return nil, false
+		return nil, false, false
 	}
-	for _, part := range all {
-		if p.partOutcome(tool, part) == Ask {
-			parts = append(parts, part)
+	tr := newCwdTracker(p.Root)
+	for _, seg := range segs {
+		if p.partOutcome(tool, seg.cmd, tr.cwd) == Ask {
+			parts = append(parts, seg.cmd)
+			if protectedPathAt(seg.cmd, p.Root, tr.cwd) {
+				protected = true
+			}
 		}
+		tr.advance(seg)
 	}
-	return parts, true
+	return parts, protected, true
 }
 
 // RememberRule returns the rule a persisted allow writes for command: the first
@@ -317,18 +443,20 @@ func (p Policy) Pending(tool, command string) (parts []string, ok bool) {
 // line (a newline inside a quoted argument). Callers then offer no remember row
 // rather than a rule the prompt cannot show.
 func (p Policy) RememberRule(tool, command string) (Rule, bool) {
-	parts, ok := segments(strings.TrimSpace(command))
+	segs, ok := splitSegments(strings.TrimSpace(command))
 	if !ok {
 		return Rule{}, false
 	}
-	for _, part := range parts {
-		if p.partOutcome(tool, part) == Allow {
+	tr := newCwdTracker(p.Root)
+	for _, seg := range segs {
+		if p.partOutcome(tool, seg.cmd, tr.cwd) == Allow {
+			tr.advance(seg)
 			continue
 		}
-		if strings.ContainsAny(part, "\n\r") {
+		if strings.ContainsAny(seg.cmd, "\n\r") {
 			return Rule{}, false
 		}
-		return Rule{Tool: tool, CommandPrefix: part, Action: ActionAllow}, true
+		return Rule{Tool: tool, CommandPrefix: seg.cmd, Action: ActionAllow}, true
 	}
 	return Rule{}, false
 }
@@ -355,7 +483,7 @@ func (p Policy) RequestedRule(tool string, prefix []string, command string) (Rul
 		}
 	}
 	rule := Rule{Tool: tool, CommandPrefix: strings.Join(prefix, " "), Action: ActionAllow}
-	candidate := Policy{Rules: append(slices.Clone(p.Rules), rule)}
+	candidate := Policy{Rules: append(slices.Clone(p.Rules), rule), Root: p.Root}
 	if candidate.Evaluate(Match{Tool: tool, Command: command}) != Allow {
 		return Rule{}, false
 	}
@@ -445,7 +573,7 @@ type Match struct {
 // cannot be split (redirect, substitution, subshell) is matched whole, with no
 // part-by-part reading and no read-only shortcut.
 func (p Policy) Evaluate(m Match) Outcome {
-	parts, ok := segments(m.Command)
+	segs, ok := splitSegments(m.Command)
 	if !ok {
 		if p.nestedDenied(m) {
 			return Deny
@@ -453,13 +581,15 @@ func (p Policy) Evaluate(m Match) Outcome {
 		return p.evaluateOne(m)
 	}
 	out := Allow
-	for _, part := range parts {
-		switch p.partOutcome(m.Tool, part) {
+	tr := newCwdTracker(p.Root)
+	for _, seg := range segs {
+		switch p.partOutcome(m.Tool, seg.cmd, tr.cwd) {
 		case Deny:
 			return Deny
 		case Ask:
 			out = Ask
 		}
+		tr.advance(seg)
 	}
 	return out
 }
