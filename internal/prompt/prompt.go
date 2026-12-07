@@ -15,6 +15,9 @@ import (
 //go:embed system.md
 var systemMD string
 
+//go:embed memory.md
+var memoryMD string
+
 // System returns the harness system prompt: identity, skill catalog, and
 // project instructions. It stays byte-stable for the life of a session (it
 // changes only when AGENTS.md does) because providers key their prompt cache
@@ -32,6 +35,16 @@ func System(ws workspace.Context) string {
 		b.WriteString("\n\n# Project instructions\n\n")
 		b.WriteString("Follow these project-specific instructions from AGENTS.md:\n\n")
 		b.WriteString(ws.AgentsMD)
+		b.WriteString("\n")
+	}
+	if ws.MemoryDir != "" || ws.MemoryIndex != "" {
+		b.WriteString("\n\n# Memory\n\n")
+		b.WriteString(strings.TrimSpace(memoryMD))
+		if ws.MemoryIndex != "" {
+			b.WriteString("\n\n## Saved memories\n\n")
+			b.WriteString("Use `memory` (`action: \"read\"`) when an entry is relevant:\n\n")
+			b.WriteString(ws.MemoryIndex)
+		}
 		b.WriteString("\n")
 	}
 	return b.String()

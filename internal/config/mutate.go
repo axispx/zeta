@@ -7,7 +7,7 @@ import (
 
 // Clone returns a deep copy of the config.
 func (c *Config) Clone() Config {
-	out := Config{Active: c.Active, Review: c.Review}
+	out := Config{Active: c.Active, Review: c.Review, Memory: c.Memory}
 	out.Review.Allow = append([]string(nil), c.Review.Allow...)
 	if len(c.Providers) == 0 {
 		return out
@@ -37,6 +37,12 @@ func (c *Config) Clone() Config {
 
 // Enabled reports whether the auto review of shell commands is on.
 func (r ReviewConfig) Enabled() bool { return !r.Disabled }
+
+// Enabled reports whether per-project memory is on.
+func (m MemoryConfig) Enabled() bool { return !m.Disabled }
+
+// SetMemoryEnabled turns per-project memory on or off. Does not Save.
+func (c *Config) SetMemoryEnabled(enabled bool) { c.Memory.Disabled = !enabled }
 
 // SetReviewEnabled turns the auto review of shell commands on or off. Does not
 // Save.

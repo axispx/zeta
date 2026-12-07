@@ -113,6 +113,10 @@ On by default, using the active model; see [Permissions](permissions.md#auto-rev
 
 `disabled` turns the review off. `backend` is `model` (default when unset) or `jev`; it names where reviewed commands are sent. `jev_api_key` is the Jev key. `allow` is optional and defaults to the three labels shown; the full set is `read_only`, `local_reversible`, `network_fetch` and `risky`.
 
+## Project memory
+
+On by default. The agent automatically saves durable project-specific context (preferences, corrections, ongoing project decisions, external references) as plain Markdown topic files under `~/.zeta/memory/<project-key>/` (keyed by the git root, or the working directory outside a repo), alongside an auto-maintained `MEMORY.md` index loaded into new sessions. Zeta also consolidates project memory automatically in the background once at least 24 hours and 5 sessions have passed since the last consolidation, merging duplicates, resolving contradictions, and pruning stale notes. Use **`/memory`** to inspect saved entries and their directory, or toggle **Project memory** off in `/config` → **Settings** (`"memory": { "disabled": true }`).
+
 ## Web search
 
 When the agent searches the web, **Exa** is used by default (shared free quota, no key required). Optional env vars:
@@ -135,6 +139,7 @@ Everything is under `~/.zeta` (override with `ZETA_HOME`):
   permissions.json    # remembered allow/deny rules
   trusted.json        # folders you confirmed
   sessions/…          # your chat history
+  memory/…            # per-project Markdown memories
   cache/models.json   # models.dev catalog
   cache/codex-models.json  # ChatGPT models the account may use
 ```

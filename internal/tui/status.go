@@ -13,9 +13,10 @@ const (
 	statusWorking   = "Working"
 	statusReading   = "Reading"
 	statusEditing   = "Editing"
-	statusRunning   = "Running"
-	statusSearching = "Searching"
-	statusFetching  = "Fetching"
+	statusRunning     = "Running"
+	statusSearching   = "Searching"
+	statusFetching    = "Fetching"
+	statusRemembering = "Remembering"
 )
 
 // turnStatusLine is the busy indicator above the input while a turn runs.

@@ -35,6 +35,8 @@ func viewFor(name string) toolView {
 	case tools.Todo:
 		// keepOut so resume paints the model-facing Format body as the row.
 		return toolView{keepOut: true, segment: tools.Todo, busy: statusWorking, renderRun: renderTodoRun}
+	case tools.Memory:
+		return toolView{segment: tools.Memory, busy: statusRemembering, renderRun: renderMemoryRun}
 	case tools.Read, tools.Skill:
 		return toolView{busy: statusReading}
 	case tools.Grep, tools.Glob, tools.WebSearch:
@@ -142,6 +144,69 @@ func renderTodoRun(msgs []Message) string {
 		return ""
 	}
 	return renderTodoCall(msgs[len(msgs)-1])
+}
+
+func renderMemoryRun(msgs []Message) string {
+	var b strings.Builder
+	for i, m := range msgs {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(renderMemoryCall(m))
+	}
+	return b.String()
+}
+
+// renderMemoryCall renders a memory tool call as a quiet single-line row.
+// Message.Text holds the tool Summary ("memory save file.md — title").
+func renderMemoryCall(m Message) string {
+	verb, detail := memoryLabel(m.Text, m.Status != ToolRunning)
+	var b strings.Builder
+	b.WriteString(styles.Prompt.Render("Memory"))
+	b.WriteString("  ")
+	if detail != "" {
+		b.WriteString(styles.ToolMsg.Render(verb + " " + detail))
+	} else {
+		b.WriteString(styles.ToolMsg.Render(verb))
+	}
+	if m.Status == ToolDenied {
+		b.WriteString("  ")
+		b.WriteString(styles.SystemMsg.Render("denied"))
+	}
+	return b.String()
+}
+
+func memoryLabel(text string, done bool) (verb, detail string) {
+	rest := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(text), tools.Memory))
+	action, detail, _ := strings.Cut(rest, " ")
+	detail = strings.TrimSpace(detail)
+	switch action {
+	case "save":
+		if done {
+			return "saved", detail
+		}
+		return "saving", detail
+	case "delete":
+		if done {
+			return "deleted", detail
+		}
+		return "deleting", detail
+	case "read":
+		if done {
+			return "read", detail
+		}
+		return "reading", detail
+	case "list":
+		if done {
+			return "listed", detail
+		}
+		return "listing", detail
+	default:
+		if done {
+			return "updated", rest
+		}
+		return "updating", rest
+	}
 }
 
 // renderTodoCall draws the checklist from the model-facing Format body in

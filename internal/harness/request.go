@@ -2,6 +2,7 @@ package harness
 
 import (
 	"github.com/axispx/zeta/internal/ai"
+	"github.com/axispx/zeta/internal/memory"
 	"github.com/axispx/zeta/internal/prompt"
 	"github.com/axispx/zeta/internal/skill"
 	"github.com/axispx/zeta/internal/todo"
@@ -10,8 +11,8 @@ import (
 )
 
 // TurnTools is the tool set a turn runs with.
-func TurnTools(store *todo.Store) []tools.Tool {
-	return tools.For(tools.Env{Todos: store})
+func TurnTools(store *todo.Store, mem *memory.Store, sessionID string) []tools.Tool {
+	return tools.For(tools.Env{Todos: store, Memory: mem, SessionID: sessionID})
 }
 
 // RequestPrefix is the byte-stable head of every request in a session: the

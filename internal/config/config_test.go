@@ -655,3 +655,28 @@ func TestMergeCatalogModelsKeepsFast(t *testing.T) {
 		t.Fatalf("merged = %#v", got)
 	}
 }
+
+func TestMemoryConfigDefaultAndToggle(t *testing.T) {
+	t.Setenv("ZETA_HOME", t.TempDir())
+	cfg := sampleConfig()
+	if !cfg.Memory.Enabled() {
+		t.Fatal("memory should be enabled by default")
+	}
+	cfg.SetMemoryEnabled(false)
+	if cfg.Memory.Enabled() {
+		t.Fatal("memory should be disabled")
+	}
+	if cl := cfg.Clone(); cl.Memory.Enabled() {
+		t.Fatal("Clone dropped Memory.Disabled")
+	}
+	if err := cfg.Save(); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	loaded, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if loaded.Memory.Enabled() {
+		t.Fatal("Load lost Memory.Disabled")
+	}
+}

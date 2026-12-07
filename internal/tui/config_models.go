@@ -455,18 +455,46 @@ type settingRow struct {
 }
 
 func settingRows() []settingRow {
-	return []settingRow{{
-		name: "Auto review",
-		value: func(d *configDialog) string {
-			if !d.draft.Review.Enabled() {
-				return "off"
-			}
-			return "on · " + d.reviewBackendName()
+	return []settingRow{
+		{
+			name: "Auto review",
+			value: func(d *configDialog) string {
+				if !d.draft.Review.Enabled() {
+					return "off"
+				}
+				return "on · " + d.reviewBackendName()
+			},
+			toggle:   (*configDialog).openReviewBackend,
+			key:      (*configDialog).openJevKeyForm,
+			keyLabel: "Jev key",
 		},
-		toggle:   (*configDialog).openReviewBackend,
-		key:      (*configDialog).openJevKeyForm,
-		keyLabel: "Jev key",
-	}}
+		{
+			name: "Project memory",
+			value: func(d *configDialog) string {
+				if !d.draft.Memory.Enabled() {
+					return "off"
+				}
+				return "on"
+			},
+			toggle: (*configDialog).toggleMemory,
+		},
+	}
+}
+
+func (d *configDialog) toggleMemory() {
+	next := !d.draft.Memory.Enabled()
+	if err := d.mutate(func(c *config.Config) error {
+		c.SetMemoryEnabled(next)
+		return nil
+	}); err != nil {
+		d.status = err.Error()
+		return
+	}
+	if next {
+		d.status = "project memory on"
+	} else {
+		d.status = "project memory off"
+	}
 }
 
 // reviewBackendKind is one choice in the auto review chooser.

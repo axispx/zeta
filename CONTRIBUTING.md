@@ -34,8 +34,9 @@ internal/policy/     persisted permission rules (~/.zeta/permissions.json)
 internal/prompt/     system prompt and per-turn environment block
 internal/classifier/ auto review of shell commands (chat model by default, Jev opt-in; approve-or-ask)
 internal/compact/    context compaction
-internal/tools/      read / edit / write / grep / glob / bash / websearch / webfetch / skill / todo / ask_user
+internal/tools/      read / edit / write / grep / glob / bash / websearch / webfetch / skill / todo / ask_user / memory
 internal/todo/       session-scoped checklist store (model-owned)
+internal/memory/     per-project Markdown memory store (~/.zeta/memory/<project-key>/) + background consolidation (dream)
 internal/skill/      bundled playbooks (`skills/*/SKILL.md` via go:embed)
 internal/config/     ~/.zeta/config.json
 internal/models/     models.dev catalog → presets
@@ -111,14 +112,15 @@ developer blocks stay in `input`, after the history, as developer messages:
 folded into `instructions` they would head the request and re-bill the whole
 transcript whenever a todo or the branch changed.
 
-That is why AGENTS.md is re-read only at a session boundary — `/clear`,
-`/resume`, and compaction (`workspace.Context.ReloadAgents`) — and why only the
-git branch is re-read per turn. Editing AGENTS.md mid-session, including with
-the agent's own `edit` / `write`, has no effect until one of those boundaries,
-because the content heads the cached prefix and changing it invalidates the
-whole transcript; compaction is the cheap moment to pick edits up, since the
-conversation layer is already being rewritten. No timestamps or other per-turn
-values in the head, and no per-turn tool-set changes.
+That is why AGENTS.md and the project memory index are re-read only at a session
+boundary — `/clear`, `/resume`, and compaction (`workspace.Context.ReloadAgents`,
+`ReloadMemory`) — and why only the git branch is re-read per turn. Editing
+AGENTS.md or saving a memory mid-session has no effect on the system prompt
+until one of those boundaries, because the content heads the cached prefix and
+changing it invalidates the whole transcript; compaction is the cheap moment to
+pick edits up, since the conversation layer is already being rewritten. No
+timestamps or other per-turn values in the head, and no per-turn tool-set
+changes.
 
 The summarizer rides the same prefix. `compact.Config.Prefix`
 (`harness.RequestPrefix` + `tools.Defs`) must stay byte-identical to a live turn's head,

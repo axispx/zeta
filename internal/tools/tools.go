@@ -10,6 +10,7 @@ import (
 
 	"github.com/axispx/zeta/internal/ai"
 	"github.com/axispx/zeta/internal/image"
+	"github.com/axispx/zeta/internal/memory"
 	"github.com/axispx/zeta/internal/todo"
 )
 
@@ -85,16 +86,23 @@ func ArgPrefixRule(raw json.RawMessage) []string {
 
 // Env carries session-scoped tool dependencies the harness wires per turn.
 type Env struct {
-	Todos *todo.Store
+	Todos     *todo.Store
+	Memory    *memory.Store
+	SessionID string
 }
 
 // Build returns the full tool set with no session env.
 func Build() []Tool { return For(Env{}) }
 
-// For returns the full tool set. env.Todos binds the session checklist
-// (nil → todo tool errors on Run).
+// For returns the tool set for a turn. env.Todos binds the session checklist
+// (nil → todo tool errors on Run). env.Memory binds the project memory store
+// (nil → memory tool is omitted).
 func For(env Env) []Tool {
-	return []Tool{readTool{}, editTool{}, writeTool{}, grepTool{}, globTool{}, bashTool{}, websearchTool{}, webfetchTool{}, skillTool{}, todoTool{store: env.Todos}, askUserTool{}}
+	ts := []Tool{readTool{}, editTool{}, writeTool{}, grepTool{}, globTool{}, bashTool{}, websearchTool{}, webfetchTool{}, skillTool{}, todoTool{store: env.Todos}, askUserTool{}}
+	if env.Memory != nil {
+		ts = append(ts, memoryTool{store: env.Memory, sessionID: env.SessionID})
+	}
+	return ts
 }
 
 // Defs converts tools to API function definitions.

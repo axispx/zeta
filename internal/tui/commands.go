@@ -34,6 +34,7 @@ var builtinCommands = []command{
 	{name: "/model", desc: "switch model"},
 	{name: "/fast", desc: "toggle Fast mode"},
 	{name: "/diff", desc: "show working-tree diff"},
+	{name: "/memory", desc: "view project memories"},
 	{name: "/config", desc: "manage providers & models"},
 	{name: "/update", desc: "update to latest version"},
 }
@@ -296,6 +297,7 @@ func (m *Model) runCommand(name string) tea.Cmd {
 	switch name {
 	case "/clear":
 		m.startNewSession()
+		return m.dreamCmd()
 	case "/compact":
 		return m.startCompact()
 	case "/usage":
@@ -308,6 +310,8 @@ func (m *Model) runCommand(name string) tea.Cmd {
 		m.toggleFast()
 	case "/diff":
 		return m.toggleChangesCommand()
+	case "/memory":
+		m.reportMemory()
 	case "/config":
 		return m.openConfigDialog()
 	case "/update":
@@ -336,7 +340,11 @@ func (m *Model) openConfigDialog() tea.Cmd {
 func (m *Model) updateConfigDialog(msg tea.Msg) (tea.Cmd, bool) {
 	cmd, handled := m.config.Update(msg)
 	if c := m.config.takeSaved(); c != nil {
+		prevMemory := m.session.Cfg.Memory.Enabled()
 		m.session.Cfg = *c
+		if prevMemory != c.Memory.Enabled() {
+			m.session.ReloadMemory()
+		}
 		m.session.ApplyClient()
 		// A saved model change switches the prefix (and the provider cache).
 		m.session.ResetContext()
@@ -356,9 +364,10 @@ func (m *Model) applySession(sess *session.Session, recs []session.Record, err e
 		m.transcript.messages, m.session.History = loadSession(recs, m.session.NativeModel())
 		m.session.SeedTodos(harness.TodosFromRecords(recs))
 	}
-	// A session boundary is when project instructions are read: /clear and
-	// /resume pick up an edited AGENTS.md, turns in between do not.
+	// A session boundary is when project instructions and memory are read:
+	// /clear and /resume pick up edits, turns in between do not.
 	m.session.ReloadAgents()
+	m.session.ReloadMemory()
 	m.session.ResetContext()
 	// /resume replays the persisted per-turn accounting; /clear starts at zero.
 	m.session.Usage = harness.UsageFromRecords(recs)

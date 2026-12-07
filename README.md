@@ -45,6 +45,7 @@ Type `/` for autocomplete.
 | `/update`  | Update to the latest release, restarting zeta   |
 | `/review`  | Strict code-quality review of the current branch |
 | `/diff` | Working-tree diff against HEAD in a side panel (`Ctrl+L` also toggles it) |
+| `/memory` | View saved project memories and their directory |
 
 Long sessions compact automatically when context runs low; `/compact` does the same on demand.
 

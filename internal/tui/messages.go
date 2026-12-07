@@ -38,6 +38,7 @@ type Message struct {
 	Tool   string     // tool name for RoleTool
 	Out    string     // live/final tool output (bash stdout / edit unified diff)
 	Status ToolStatus // RoleTool lifecycle; zero value is ToolRunning
+	Styled bool       // RoleSystem: Text already carries ANSI styling
 
 	// Cached markdown render for RoleAgent (keyed by source text + width).
 	md       string
@@ -80,6 +81,9 @@ func (m *Message) renderBody(width int, userMsg lipgloss.Style, live bool) strin
 	case RoleError:
 		return widthBody(styles.ErrorMsg.Render(m.Text), width)
 	default:
+		if m.Styled {
+			return widthBody(m.Text, width)
+		}
 		return widthBody(styles.SystemMsg.Render(m.Text), width)
 	}
 }

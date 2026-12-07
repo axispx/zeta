@@ -19,6 +19,16 @@ type Config struct {
 	// Review is the auto review of shell commands that would otherwise prompt.
 	// On unless Disabled.
 	Review ReviewConfig `json:"review,omitzero"`
+	// Memory controls automatic per-project memory (~/.zeta/memory/). On unless
+	// Disabled.
+	Memory MemoryConfig `json:"memory,omitzero"`
+}
+
+// MemoryConfig controls per-project memory. On by default.
+type MemoryConfig struct {
+	// Disabled turns project memory off: no index is injected into the system
+	// prompt and the memory tool is hidden.
+	Disabled bool `json:"disabled,omitempty"`
 }
 
 // Review backend ids stored in ReviewConfig.Backend.

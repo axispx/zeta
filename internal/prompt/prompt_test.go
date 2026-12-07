@@ -49,3 +49,33 @@ func TestEnvironmentFields(t *testing.T) {
 		t.Errorf("Environment() should omit empty cwd/branch: %q", bare)
 	}
 }
+
+func TestSystemMemorySection(t *testing.T) {
+	// Disabled / untrusted: no Memory section.
+	off := System(workspace.Context{Cwd: "~/proj"})
+	if strings.Contains(off, "# Memory") {
+		t.Fatalf("expected no # Memory when MemoryDir is empty")
+	}
+
+	// Enabled with no saved memories yet: instructions only, no Saved memories subsection or path leak.
+	empty := System(workspace.Context{Cwd: "~/proj", MemoryDir: "/home/u/.zeta/memory/proj"})
+	if !strings.Contains(empty, "# Memory") {
+		t.Fatal("missing # Memory when enabled")
+	}
+	if strings.Contains(empty, "## Saved memories") {
+		t.Fatal("unexpected ## Saved memories when index is empty")
+	}
+	if strings.Contains(empty, "/home/u/.zeta/memory/proj") {
+		t.Fatal("MemoryDir absolute path should not be injected into system prompt")
+	}
+
+	// Enabled with saved memories: includes the index.
+	withIdx := System(workspace.Context{
+		Cwd:         "~/proj",
+		MemoryDir:   "/home/u/.zeta/memory/proj",
+		MemoryIndex: "- [Use make test](feedback_tests.md) — Run make test",
+	})
+	if !strings.Contains(withIdx, "## Saved memories") || !strings.Contains(withIdx, "feedback_tests.md") {
+		t.Fatalf("missing saved memories index:\n%s", withIdx)
+	}
+}

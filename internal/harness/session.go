@@ -10,6 +10,7 @@ import (
 	"github.com/axispx/zeta/internal/compact"
 	"github.com/axispx/zeta/internal/config"
 	"github.com/axispx/zeta/internal/image"
+	"github.com/axispx/zeta/internal/memory"
 	"github.com/axispx/zeta/internal/permission"
 	"github.com/axispx/zeta/internal/prompt"
 	"github.com/axispx/zeta/internal/session"
@@ -75,6 +76,23 @@ func (s *Session) ReloadAgents() {
 	s.WS.ReloadAgents()
 }
 
+// ReloadMemory re-reads the project memory directory and index snapshot for
+// this session, honoring Cfg.Memory.Enabled(). Call at session boundaries
+// (/clear, /resume, compaction) or when the memory setting toggles — never per
+// turn, for the same prompt-cache reason as ReloadAgents.
+func (s *Session) ReloadMemory() {
+	s.WS.ReloadMemory(s.Cfg.Memory.Enabled())
+}
+
+// MemoryStore returns the backing project memory store when project memory is
+// enabled and the workspace is trusted, or nil otherwise.
+func (s *Session) MemoryStore() *memory.Store {
+	if !s.Cfg.Memory.Enabled() || s.WS.MemoryDir == "" {
+		return nil
+	}
+	return memory.NewStore(s.WS.MemoryDir)
+}
+
 // RequestMsgs builds the next model request from this session's state.
 func (s *Session) RequestMsgs() []ai.Message {
 	return RequestMsgs(s.WS, s.History, s.Todos)
@@ -82,7 +100,11 @@ func (s *Session) RequestMsgs() []ai.Message {
 
 // Tools returns the tool set for the session.
 func (s *Session) Tools() []tools.Tool {
-	return TurnTools(s.Todos)
+	var sid string
+	if s.Log != nil {
+		sid = s.Log.ID
+	}
+	return TurnTools(s.Todos, s.MemoryStore(), sid)
 }
 
 // Gate reports whether the harness must decide before a tool runs, over this
@@ -261,7 +283,7 @@ func (s *Session) CompactConfig() compact.Config {
 func (s *Session) CompactPrefix() compact.Prefix {
 	return compact.Prefix{
 		Messages: RequestPrefix(s.WS),
-		Tools:    tools.Defs(TurnTools(s.Todos)),
+		Tools:    tools.Defs(s.Tools()),
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/axispx/zeta/internal/session"
 	"github.com/axispx/zeta/internal/todo"
 	"github.com/axispx/zeta/internal/tools"
+	"github.com/axispx/zeta/internal/workspace"
 )
 
 func TestAutoReplyDeniesWaitAutoDeny(t *testing.T) {
@@ -41,14 +42,17 @@ func TestCompactPrefixMatchesTurnPrefix(t *testing.T) {
 	if _, err := store.Replace([]todo.Item{{ID: "1", Subject: "A", Status: todo.Pending}}); err != nil {
 		t.Fatal(err)
 	}
-	{
-		s := &Session{Todos: store}
+	for _, ws := range []workspace.Context{
+		{},
+		{MemoryDir: t.TempDir(), MemoryIndex: "- [Rule](rule.md) [feedback] — test"},
+	} {
+		s := &Session{WS: ws, Todos: store}
 		got := s.CompactPrefix()
 		wantMsgs := RequestPrefix(s.WS)
 		if !reflect.DeepEqual(got.Messages, wantMsgs) {
 			t.Fatalf("messages = %+v, want %+v", got.Messages, wantMsgs)
 		}
-		wantTools := tools.Defs(TurnTools(s.Todos))
+		wantTools := tools.Defs(s.Tools())
 		if len(got.Tools) != len(wantTools) {
 			t.Fatalf("tools = %d, want %d", len(got.Tools), len(wantTools))
 		}

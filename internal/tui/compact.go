@@ -219,11 +219,12 @@ func (m *Model) handleCompactDone(msg compactDoneMsg) tea.Cmd {
 }
 
 func (m *Model) applyCompactResult(res compact.Result) {
-	// Compaction is when project instructions are re-read, alongside /clear and
-	// /resume. It is nearly free: the conversation layer is being rewritten
-	// anyway, and an unchanged AGENTS.md leaves the system prompt layer intact.
+	// Compaction is when project instructions and memory are re-read, alongside
+	// /clear and /resume. It is nearly free: the conversation layer is being
+	// rewritten anyway, and unchanged files leave the system prompt layer intact.
 	// Reload before the overhead estimate below so it reflects the new prompt.
 	m.session.ReloadAgents()
+	m.session.ReloadMemory()
 	m.session.History = res.History
 	// The provider's measurement described the pre-compaction request, so it is
 	// gone. Re-base on an estimate of the new history: the footer shows the

@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/axispx/zeta/internal/memory"
 )
 
 // Context holds cwd and git branch for status display.
@@ -18,10 +20,19 @@ type Context struct {
 	// only at a session boundary — opening or clearing a session, or a
 	// compaction — never per turn. Empty when the folder is not trusted.
 	AgentsMD string
+	// MemoryDir is the per-project memory directory under ~/.zeta/memory/ when
+	// the folder is trusted and project memory is enabled. Empty when untrusted
+	// or disabled.
+	MemoryDir string
+	// MemoryIndex is the rendered index of saved project memories. Snapshot
+	// taken alongside AgentsMD at session boundaries only — never per turn —
+	// so mid-session memory writes do not invalidate the cached request prefix.
+	MemoryIndex string
 }
 
-// Load reads cwd, git branch, and AGENTS.md from the current process directory.
-// AGENTS.md is loaded only when the trust target is approved; branch/cwd still fill.
+// Load reads cwd, git branch, AGENTS.md, and project memory from the current
+// process directory. AGENTS.md and memory load only when the trust target is
+// approved; branch/cwd still fill.
 func Load() Context {
 	abs, err := os.Getwd()
 	if err != nil {
@@ -33,6 +44,7 @@ func Load() Context {
 		Branch: Branch(abs),
 	}
 	c.ReloadAgents()
+	c.ReloadMemory(true)
 	return c
 }
 
@@ -57,6 +69,30 @@ func (c *Context) ReloadAgents() {
 	}
 	if target := TrustTarget(c.Abs); isTrustedTarget(target) {
 		c.AgentsMD = NearestAgents(c.Abs, target)
+	}
+}
+
+// ReloadMemory re-reads the project memory directory and index for c.Abs.
+// Call at session boundaries (/clear, /resume, compaction) or when the memory
+// setting toggles — never per turn, for the same prompt-cache reason as
+// ReloadAgents. Clears both fields when disabled or untrusted.
+func (c *Context) ReloadMemory(enabled bool) {
+	c.MemoryDir = ""
+	c.MemoryIndex = ""
+	if !enabled || c.Abs == "" {
+		return
+	}
+	target := TrustTarget(c.Abs)
+	if !isTrustedTarget(target) {
+		return
+	}
+	store := memory.ForProject(target)
+	if store == nil {
+		return
+	}
+	c.MemoryDir = store.Dir()
+	if idx, err := store.Index(); err == nil {
+		c.MemoryIndex = idx
 	}
 }
 

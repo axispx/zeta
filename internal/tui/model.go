@@ -164,6 +164,7 @@ func New(cfg config.Config, opts Options) (*Model, error) {
 	}
 	m.composer.promptHist.reset()
 	applyTextareaStyles(&m.composer.textarea)
+	m.session.ReloadMemory()
 	m.session.ApplyClient()
 
 	if opts.ResumeID != "" {
@@ -205,6 +206,7 @@ func (m *Model) Init() tea.Cmd {
 		m.initTerminalStatus(),
 		checkUpdateCmd(),
 		refreshModelsCmd(m.session.Cfg.Clone()),
+		m.dreamCmd(),
 	)
 }
 
@@ -300,6 +302,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 
 	case modelsRefreshedMsg:
 		m.handleModelsRefreshed(msg)
+		return nil
+
+	case dreamDoneMsg:
+		m.handleDreamDone(msg)
 		return nil
 
 	case authRetryResultMsg:
