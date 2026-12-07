@@ -20,23 +20,24 @@ const (
 // toolView describes how a tool appears in the transcript and busy chrome.
 // Tools that share the same segment key stack together; empty key = generic cluster.
 type toolView struct {
-	keepOut   bool                   // persist Message.Out from the tool result
-	segment   string                 // non-empty → own segment kind (bash/edit/…)
-	busy      string                 // chrome label while the tool runs; empty → statusWorking
-	renderRun func([]Message) string // nil → renderToolCluster
+	keepOut    bool                                       // persist Message.Out from the tool result
+	segment    string                                     // non-empty → own segment kind (bash/edit/…)
+	busy       string                                     // chrome label while the tool runs; empty → statusWorking
+	preWrapped bool                                       // renderRun already fits every row to width
+	renderRun  func([]Message, int, styles.Chrome) string // nil → renderToolCluster
 }
 
 func viewFor(name string) toolView {
 	switch name {
 	case tools.Bash:
-		return toolView{keepOut: true, segment: tools.Bash, busy: statusRunning, renderRun: renderShellRun}
+		return toolView{keepOut: true, segment: tools.Bash, busy: statusRunning, renderRun: wrapPlainRun(renderShellRun)}
 	case tools.Edit, tools.Write:
-		return toolView{keepOut: true, segment: tools.Edit, busy: statusEditing, renderRun: renderEditRun}
+		return toolView{keepOut: true, segment: tools.Edit, busy: statusEditing, preWrapped: true, renderRun: renderEditRun}
 	case tools.Todo:
 		// keepOut so resume paints the model-facing Format body as the row.
-		return toolView{keepOut: true, segment: tools.Todo, busy: statusWorking, renderRun: renderTodoRun}
+		return toolView{keepOut: true, segment: tools.Todo, busy: statusWorking, renderRun: wrapPlainRun(renderTodoRun)}
 	case tools.Memory:
-		return toolView{segment: tools.Memory, busy: statusRemembering, renderRun: renderMemoryRun}
+		return toolView{segment: tools.Memory, busy: statusRemembering, renderRun: wrapPlainRun(renderMemoryRun)}
 	case tools.Read, tools.Skill:
 		return toolView{busy: statusReading}
 	case tools.Grep, tools.Glob, tools.WebSearch:
@@ -48,6 +49,10 @@ func viewFor(name string) toolView {
 	default:
 		return toolView{}
 	}
+}
+
+func wrapPlainRun(fn func([]Message) string) func([]Message, int, styles.Chrome) string {
+	return func(msgs []Message, _ int, _ styles.Chrome) string { return fn(msgs) }
 }
 
 // toolHasOut is true when the tool row keeps Message.Out for the transcript UI.
@@ -77,20 +82,25 @@ func toolRunAt(msgs []Message, i int) []Message {
 // Shell calls render as "$ cmd". Edits render as "Editing/Creating …" while
 // open, then "Edited/Created/Wrote" once done, plus a colored diff.
 // A blank line separates segment kinds; consecutive shell lines stack tightly.
-func renderToolGroup(msgs []Message, width, topMargin int) string {
+func renderToolGroup(msgs []Message, width, topMargin int, chrome styles.Chrome) string {
 	var b strings.Builder
 	for i, seg := range splitToolSegments(msgs) {
 		if i > 0 {
 			b.WriteString("\n\n")
 		}
 		v := viewFor(seg.msgs[0].Tool)
+		var chunk string
 		if v.renderRun != nil {
-			b.WriteString(v.renderRun(seg.msgs))
+			chunk = v.renderRun(seg.msgs, width, chrome)
 		} else {
-			b.WriteString(renderToolCluster(seg.msgs))
+			chunk = renderToolCluster(seg.msgs)
 		}
+		if !v.preWrapped {
+			chunk = widthBody(chunk, width)
+		}
+		b.WriteString(chunk)
 	}
-	body := widthBody(b.String(), width)
+	body := b.String()
 	if topMargin > 0 {
 		return lipgloss.NewStyle().MarginTop(topMargin).Render(body)
 	}
@@ -127,13 +137,13 @@ func renderShellRun(msgs []Message) string {
 	return b.String()
 }
 
-func renderEditRun(msgs []Message) string {
+func renderEditRun(msgs []Message, width int, chrome styles.Chrome) string {
 	var b strings.Builder
 	for i, m := range msgs {
 		if i > 0 {
 			b.WriteString("\n\n")
 		}
-		b.WriteString(renderEditCall(m))
+		b.WriteString(renderEditCall(m, width, chrome))
 	}
 	return b.String()
 }
@@ -250,34 +260,34 @@ func renderTodoCall(m Message) string {
 // renderEditCall formats an edit as "Editing|Creating|…" while open, then
 // "Edited|Created|Wrote" once done, plus a colored unified diff.
 // Message.Out is the unified diff body (preview or tool result). Verb/path come from Message.Text.
-func renderEditCall(m Message) string {
+func renderEditCall(m Message, width int, chrome styles.Chrome) string {
 	verb, name := editLabel(m.Text, m.Status != ToolRunning)
-	adds, dels, colored := formatUnifiedDiff(m.Out)
+	adds, dels, colored := formatUnifiedDiff(m.Out, name, width, chrome)
 
-	var b strings.Builder
-	b.WriteString(styles.Prompt.Render(verb))
+	var h strings.Builder
+	h.WriteString(styles.Prompt.Render(verb))
 	if name != "" && name != "." {
-		b.WriteString("  ")
-		b.WriteString(styles.DiffFile.Render(name))
+		h.WriteString("  ")
+		h.WriteString(styles.DiffFile.Render(name))
 	}
 	if m.Status == ToolDenied {
-		b.WriteString("  ")
-		b.WriteString(styles.SystemMsg.Render("denied"))
-		return b.String()
+		h.WriteString("  ")
+		h.WriteString(styles.SystemMsg.Render("denied"))
+		return widthBody(h.String(), width)
 	}
 	if adds > 0 {
-		b.WriteString("  ")
-		b.WriteString(styles.DiffAdd.Render("+" + strconv.Itoa(adds)))
+		h.WriteString("  ")
+		h.WriteString(styles.DiffAdd.Render("+" + strconv.Itoa(adds)))
 	}
 	if dels > 0 {
-		b.WriteString("  ")
-		b.WriteString(styles.DiffDel.Render("-" + strconv.Itoa(dels)))
+		h.WriteString("  ")
+		h.WriteString(styles.DiffDel.Render("-" + strconv.Itoa(dels)))
 	}
-	if colored != "" {
-		b.WriteByte('\n')
-		b.WriteString(colored)
+	header := widthBody(h.String(), width)
+	if colored == "" {
+		return header
 	}
-	return b.String()
+	return header + "\n" + colored
 }
 
 // editLabel derives the UI verb and path from the tool Summary label. The

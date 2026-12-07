@@ -315,16 +315,42 @@ func renderDiffRows(d gitdiff.Diff, path string, width int, chrome styles.Chrome
 		if hi > 0 {
 			out.note(padRow(strings.Repeat(" ", numW-1)+dim.Render("⋯"), width, nil))
 		}
-		for _, l := range h.Lines {
+		limit := min(len(h.Lines), maxDiffRows-shown)
+		sanitized := make([]string, limit)
+		for i := 0; i < limit; i++ {
+			if h.Lines[i].Kind != gitdiff.Meta {
+				sanitized[i] = sanitizeDiffText(h.Lines[i].Text)
+			}
+		}
+		var spans [][]byteSpan
+		if chrome.DiffAddEmphBg != nil || chrome.DiffDelEmphBg != nil {
+			spans = pairIntralineSpans(limit, func(i int) int {
+				switch h.Lines[i].Kind {
+				case gitdiff.Del:
+					return -1
+				case gitdiff.Add:
+					return 1
+				default:
+					return 0
+				}
+			}, func(i int) string {
+				return sanitized[i]
+			})
+		}
+		for i, l := range h.Lines {
 			if shown >= maxDiffRows {
 				out.note(styles.SystemMsg.Render(fmt.Sprintf("… %d more lines not shown", total-shown)))
 				return out
 			}
-			out.lines = append(out.lines, diffRow(l, numW, textW, width, hl, chrome))
+			var lineSpans []byteSpan
+			if i < len(spans) {
+				lineSpans = spans[i]
+			}
+			out.lines = append(out.lines, diffRow(l, sanitized[i], numW, textW, width, hl, chrome, lineSpans))
 			if l.Kind == gitdiff.Meta {
 				out.text, out.code = append(out.text, ""), append(out.code, false)
 			} else {
-				out.text, out.code = append(out.text, sanitizeDiffText(l.Text)), append(out.code, true)
+				out.text, out.code = append(out.text, sanitized[i]), append(out.code, true)
 			}
 			out.old, out.new = append(out.old, l.Old), append(out.new, l.New)
 			out.hunk = append(out.hunk, hi)
@@ -334,25 +360,30 @@ func renderDiffRows(d gitdiff.Diff, path string, width int, chrome styles.Chrome
 	return out
 }
 
-func diffRow(l gitdiff.Line, numW, textW, width int, hl *lineHighlighter, chrome styles.Chrome) string {
+func diffRow(l gitdiff.Line, sanitized string, numW, textW, width int, hl *lineHighlighter, chrome styles.Chrome, spans []byteSpan) string {
 	var (
-		bg     color.Color
-		sign   = " "
-		signFg color.Color
-		num    = l.New
+		bg, gutterBg, emphBg color.Color
+		sign                 = " "
+		signFg               color.Color
+		num                  = l.New
 	)
 	switch l.Kind {
 	case gitdiff.Add:
-		bg, sign, signFg = chrome.DiffAddBg, "+", styles.Green
+		bg, gutterBg, emphBg = chrome.DiffAddBg, chrome.DiffAddGutterBg, chrome.DiffAddEmphBg
+		sign, signFg = "+", styles.Green
 	case gitdiff.Del:
-		bg, sign, signFg, num = chrome.DiffDelBg, "-", styles.Red, l.Old
+		bg, gutterBg, emphBg = chrome.DiffDelBg, chrome.DiffDelGutterBg, chrome.DiffDelEmphBg
+		sign, signFg, num = "-", styles.Red, l.Old
 	case gitdiff.Meta:
 		return padRow(" "+styles.DiffMeta.Render(truncatePlain(l.Text, width-1)), width, nil)
 	}
+	if gutterBg == nil {
+		gutterBg = bg
+	}
 
-	withBg := func(s lipgloss.Style) lipgloss.Style {
-		if bg != nil {
-			return s.Background(bg)
+	withBg := func(s lipgloss.Style, c color.Color) lipgloss.Style {
+		if c != nil {
+			return s.Background(c)
 		}
 		return s
 	}
@@ -360,9 +391,10 @@ func diffRow(l gitdiff.Line, numW, textW, width int, hl *lineHighlighter, chrome
 	if num > 0 {
 		numCell = fmt.Sprintf("%*d", numW, num)
 	}
-	gutter := withBg(lipgloss.NewStyle().Foreground(styles.Dim)).Render(numCell + " ")
-	marker := withBg(lipgloss.NewStyle().Foreground(signFg)).Render(sign + " ")
-	return padRow(gutter+marker+hl.render(truncatePlain(l.Text, textW), bg), width, bg)
+	gutter := withBg(lipgloss.NewStyle().Foreground(styles.Dim), gutterBg).Render(numCell + " ")
+	marker := withBg(lipgloss.NewStyle().Foreground(signFg), gutterBg).Render(sign + " ")
+	trunc, truncSpans := truncateSanitizedWithSpans(sanitized, textW, spans)
+	return padRow(gutter+marker+hl.renderSpans(trunc, bg, emphBg, truncSpans), width, bg)
 }
 
 // padRow fills the rest of a row with spaces, in bg when the row is tinted so
@@ -384,6 +416,17 @@ func padRow(row string, width int, bg color.Color) string {
 // become a dot, and the result is cut to width cells.
 func truncatePlain(s string, width int) string {
 	return ansi.Truncate(sanitizeDiffText(s), max(width, 1), "…")
+}
+
+// truncateSanitizedWithSpans truncates already-sanitized text to width cells
+// and clamps any intra-line emphasis spans to the retained prefix.
+func truncateSanitizedWithSpans(sanitized string, width int, spans []byteSpan) (string, []byteSpan) {
+	trunc := ansi.Truncate(sanitized, max(width, 1), "…")
+	if len(spans) == 0 || trunc == sanitized {
+		return trunc, spans
+	}
+	cut := len(strings.TrimSuffix(trunc, "…"))
+	return trunc, clampSpans(spans, cut)
 }
 
 // sanitizeDiffText is file text made safe for display (and for copying out of
@@ -412,6 +455,11 @@ type hlKey struct {
 	bg  [4]uint32 // zero when the row is untinted
 }
 
+type hlTok struct {
+	start, end int
+	typ        chroma.TokenType
+}
+
 func bgKey(bg color.Color) (k [4]uint32) {
 	if bg != nil {
 		k[0], k[1], k[2], k[3] = bg.RGBA()
@@ -428,34 +476,118 @@ func newLineHighlighter(path string) *lineHighlighter {
 	return h
 }
 
-// render returns text colored by token, every segment on bg (nil: none).
-func (h *lineHighlighter) render(text string, bg color.Color) string {
-	if text == "" {
-		return ""
-	}
-	plain := func() string {
-		s := lipgloss.NewStyle()
-		if bg != nil {
-			s = s.Background(bg)
-		}
-		return s.Render(text)
-	}
-	if h.lexer == nil {
-		return plain()
+// tokenize lexes text into contiguous byte spans covering text, or returns nil
+// when no lexer is available or the lexer alters the input text.
+func (h *lineHighlighter) tokenize(text string) []hlTok {
+	if h == nil || h.lexer == nil || text == "" {
+		return nil
 	}
 	it, err := h.lexer.Tokenise(nil, text)
 	if err != nil {
-		return plain()
+		return nil
 	}
-	var b strings.Builder
-	for _, tok := range it.Tokens() {
+	raw := it.Tokens()
+	toks := make([]hlTok, 0, len(raw))
+	pos := 0
+	for _, tok := range raw {
 		v := strings.TrimRight(tok.Value, "\r\n")
 		if v == "" {
 			continue
 		}
-		b.WriteString(h.tokenStyle(tok.Type, bg).Render(v))
+		end := pos + len(v)
+		if end > len(text) || text[pos:end] != v {
+			return nil
+		}
+		toks = append(toks, hlTok{start: pos, end: end, typ: tok.Type})
+		pos = end
+	}
+	if pos != len(text) {
+		return nil
+	}
+	return toks
+}
+
+// renderSpans returns text colored by token on bg, switching to emphBg on spans.
+func (h *lineHighlighter) renderSpans(text string, bg, emphBg color.Color, spans []byteSpan) string {
+	if text == "" {
+		return ""
+	}
+	return h.renderWindow(text, 0, len(text), h.tokenize(text), bg, emphBg, spans)
+}
+
+// renderWindow renders text[winStart:winEnd] using pre-lexed tokens from text,
+// painting normal segments on bg and intra-line spans on emphBg.
+func (h *lineHighlighter) renderWindow(text string, winStart, winEnd int, toks []hlTok, bg, emphBg color.Color, spans []byteSpan) string {
+	if winStart >= winEnd {
+		return ""
+	}
+	if len(toks) == 0 {
+		return renderPlainWindow(text, winStart, winEnd, bg, emphBg, spans)
+	}
+	var b strings.Builder
+	for _, tok := range toks {
+		if tok.end <= winStart {
+			continue
+		}
+		if tok.start >= winEnd {
+			break
+		}
+		lo := max(tok.start, winStart)
+		hi := min(tok.end, winEnd)
+		tt := tok.typ
+		writeSpanRange(&b, text, lo, hi, bg, emphBg, spans, func(c color.Color) lipgloss.Style {
+			return h.tokenStyle(tt, c)
+		})
 	}
 	return b.String()
+}
+
+func renderPlainWindow(text string, start, end int, bg, emphBg color.Color, spans []byteSpan) string {
+	if start >= end {
+		return ""
+	}
+	var b strings.Builder
+	writeSpanRange(&b, text, start, end, bg, emphBg, spans, func(c color.Color) lipgloss.Style {
+		s := lipgloss.NewStyle()
+		if c != nil {
+			s = s.Background(c)
+		}
+		return s
+	})
+	return b.String()
+}
+
+// writeSpanRange writes text[start:end] into b, switching background between
+// bg and emphBg wherever spans overlap [start, end).
+func writeSpanRange(b *strings.Builder, text string, start, end int, bg, emphBg color.Color, spans []byteSpan, styleFor func(color.Color) lipgloss.Style) {
+	if start >= end {
+		return
+	}
+	if emphBg == nil || len(spans) == 0 {
+		b.WriteString(styleFor(bg).Render(text[start:end]))
+		return
+	}
+	pos := start
+	for _, sp := range spans {
+		if sp.end <= pos {
+			continue
+		}
+		if sp.start >= end {
+			break
+		}
+		if sp.start > pos {
+			b.WriteString(styleFor(bg).Render(text[pos:sp.start]))
+			pos = sp.start
+		}
+		hi := min(sp.end, end)
+		if hi > pos {
+			b.WriteString(styleFor(emphBg).Render(text[pos:hi]))
+			pos = hi
+		}
+	}
+	if pos < end {
+		b.WriteString(styleFor(bg).Render(text[pos:end]))
+	}
 }
 
 func (h *lineHighlighter) tokenStyle(tt chroma.TokenType, bg color.Color) lipgloss.Style {

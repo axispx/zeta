@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/axispx/zeta/internal/styles"
 	"github.com/axispx/zeta/internal/tools"
 )
 
@@ -33,7 +34,7 @@ func wrapRows() []Message {
 // every row that overflows, adding a blank display row under each line.
 func TestToolGroupRowsFitWidth(t *testing.T) {
 	for w := 20; w <= 160; w++ {
-		body := renderToolGroup(wrapRows(), w, 0)
+		body := renderToolGroup(wrapRows(), w, 0, styles.Chrome{})
 		for _, line := range strings.Split(body, "\n") {
 			if got := ansi.StringWidth(line); got > w {
 				t.Fatalf("width %d: rendered row is %d cells: %q", w, got, stripANSI(line))
@@ -47,6 +48,7 @@ func transcriptAt(w int, rows []Message) *Model {
 	m := testModel()
 	m.term.width = w
 	m.term.height = 40
+	m.term.chrome = styles.NewChrome(testBg{}, true)
 	m.transcript.messages = rows
 	m.layout()
 	m.refreshTranscript()
@@ -65,7 +67,10 @@ func overflowRows() []Message {
 			"\n\n- " + strings.Repeat("x", 300) + "\n\n`" + strings.Repeat("y", 200) + "`"},
 		{Role: RoleAgent, Text: "| a | b |\n|---|---|\n| " + strings.Repeat("cell ", 40) + " | z |\n"},
 		{Role: RoleAgent, Text: "## Plan\n\n- do this\n\n```go\n" + strings.Repeat("fmt.Println(\"x\")", 20) + "\n```"},
+		{Role: RoleAgent, Text: "Diff:\n\n```diff\ndiff --git a/main.go b/main.go\n@@ -1 +1 @@\n-old := " + strings.Repeat("q", 120) + "\n+new := " + strings.Repeat("r", 120) + "\n```"},
 		{Role: RoleTool, Tool: tools.Bash, Text: "bash " + strings.Repeat("z", 120), Out: "ok"},
+		{Role: RoleTool, Tool: tools.Edit, Status: ToolOK, Text: "edit main.go",
+			Out: "--- main.go\n+++ main.go\n@@ -1,3 +1,3 @@\n keep := " + strings.Repeat("a", 80) + "\n-old := " + strings.Repeat("b", 120) + "\n+new := " + strings.Repeat("c", 120) + "\n"},
 		{Role: RoleError, Text: strings.Repeat("boom ", 60)},
 		{Role: RoleSystem, Text: strings.Repeat("sys ", 60)},
 	}

@@ -123,9 +123,18 @@ func PanelFromTerminal(termBg color.Color, dark bool, lift float64) color.Color 
 	return lipgloss.Darken(termBg, lift)
 }
 
-// Row tints for the changes panel. The hues are fixed: they only color a
-// background that is mostly the terminal's own.
-const diffTint = 0.2
+// Row, gutter and intra-line emphasis tints for diff views (both the /diff
+// panel and inline edit diffs in the transcript). The hues are fixed: they only
+// nudge the terminal's own background so code stays legible on any theme.
+const (
+	diffRowTintDark    = 0.20
+	diffGutterTintDark = 0.28
+	diffEmphTintDark   = 0.42
+
+	diffRowTintLight    = 0.15
+	diffGutterTintLight = 0.22
+	diffEmphTintLight   = 0.32
+)
 
 var (
 	diffAddHue = lipgloss.Color("#2ea043")
@@ -146,18 +155,31 @@ func tint(termBg, hue color.Color, fraction float64) color.Color {
 // BackgroundColorMsg (untinted user bubble).
 type Chrome struct {
 	Prompt color.Color
-	// DiffAddBg and DiffDelBg tint added and removed rows in the changes
-	// panel: the terminal background nudged toward green / red.
-	DiffAddBg color.Color
-	DiffDelBg color.Color
+	// DiffAddBg / DiffDelBg tint added and removed diff rows; GutterBg tints
+	// the line-number/marker gutter a step deeper; EmphBg highlights the
+	// changed spans within modified lines.
+	DiffAddBg       color.Color
+	DiffDelBg       color.Color
+	DiffAddGutterBg color.Color
+	DiffDelGutterBg color.Color
+	DiffAddEmphBg   color.Color
+	DiffDelEmphBg   color.Color
 }
 
 // NewChrome derives panel fills from the live terminal background.
 func NewChrome(termBg color.Color, dark bool) Chrome {
+	rowTint, gutterTint, emphTint := diffRowTintLight, diffGutterTintLight, diffEmphTintLight
+	if dark {
+		rowTint, gutterTint, emphTint = diffRowTintDark, diffGutterTintDark, diffEmphTintDark
+	}
 	return Chrome{
-		Prompt:    PanelFromTerminal(termBg, dark, promptPanelLift),
-		DiffAddBg: tint(termBg, diffAddHue, diffTint),
-		DiffDelBg: tint(termBg, diffDelHue, diffTint),
+		Prompt:          PanelFromTerminal(termBg, dark, promptPanelLift),
+		DiffAddBg:       tint(termBg, diffAddHue, rowTint),
+		DiffDelBg:       tint(termBg, diffDelHue, rowTint),
+		DiffAddGutterBg: tint(termBg, diffAddHue, gutterTint),
+		DiffDelGutterBg: tint(termBg, diffDelHue, gutterTint),
+		DiffAddEmphBg:   tint(termBg, diffAddHue, emphTint),
+		DiffDelEmphBg:   tint(termBg, diffDelHue, emphTint),
 	}
 }
 

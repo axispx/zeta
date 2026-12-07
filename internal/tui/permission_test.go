@@ -453,7 +453,7 @@ func TestSideEffectToolStartOpensApproval(t *testing.T) {
 	if strings.Contains(out, "+hi") || strings.Contains(out, "+ hi") {
 		t.Fatalf("diff should not be in prompt: %q", out)
 	}
-	row := stripANSI(renderEditCall(m.transcript.messages[0]))
+	row := stripANSI(renderEditCall(m.transcript.messages[0], 0, styles.Chrome{}))
 	if !strings.HasPrefix(row, "Creating  a.txt") {
 		t.Fatalf("pending verb: %q", row)
 	}
@@ -508,7 +508,7 @@ func TestRenderDeniedEdit(t *testing.T) {
 	out := stripANSI(renderEditCall(Message{
 		Role: RoleTool, Text: "edit foo.go", Tool: tools.Edit, Status: ToolDenied,
 		Out: "--- foo.go\n+++ foo.go\n+x\n",
-	}))
+	}, 0, styles.Chrome{}))
 	if !strings.Contains(out, "denied") {
 		t.Fatalf("missing denied: %q", out)
 	}

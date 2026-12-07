@@ -1,11 +1,14 @@
 package tui
 
 import (
+	"image/color"
 	"regexp"
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/axispx/zeta/internal/styles"
 )
 
 var ansiRE = regexp.MustCompile(`\x1b\[[0-9;]*[a-zA-Z]`)
@@ -16,7 +19,7 @@ func stripANSI(s string) string {
 
 func TestRenderMarkdownHeadingsBoldCode(t *testing.T) {
 	in := "# Title\n\nThis is **bold** and `code`.\n"
-	out := stripANSI(renderMarkdown(in, 60))
+	out := stripANSI(renderMarkdown(in, 60, styles.Chrome{}))
 	if !strings.Contains(out, "Title") {
 		t.Fatalf("missing heading text: %q", out)
 	}
@@ -39,7 +42,7 @@ func TestRenderMarkdownHeadingsBoldCode(t *testing.T) {
 
 func TestRenderMarkdownListAndTable(t *testing.T) {
 	in := "- one\n- two\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n"
-	out := stripANSI(renderMarkdown(in, 60))
+	out := stripANSI(renderMarkdown(in, 60, styles.Chrome{}))
 	if !strings.Contains(out, "- ") {
 		t.Fatalf("missing bullet marker: %q", out)
 	}
@@ -56,7 +59,7 @@ func TestRenderMarkdownListAndTable(t *testing.T) {
 
 func TestRenderMarkdownTasksAndOrdered(t *testing.T) {
 	in := "- [x] done\n- [ ] todo\n\n1. first\n2. second\n"
-	out := stripANSI(renderMarkdown(in, 60))
+	out := stripANSI(renderMarkdown(in, 60, styles.Chrome{}))
 	if !strings.Contains(out, "[✓]") {
 		t.Fatalf("missing ticked checkbox: %q", out)
 	}
@@ -70,8 +73,8 @@ func TestRenderMarkdownTasksAndOrdered(t *testing.T) {
 
 func TestRenderMarkdownWidthWrap(t *testing.T) {
 	in := strings.Repeat("word ", 40)
-	narrow := stripANSI(renderMarkdown(in, 20))
-	wide := stripANSI(renderMarkdown(in, 80))
+	narrow := stripANSI(renderMarkdown(in, 20, styles.Chrome{}))
+	wide := stripANSI(renderMarkdown(in, 80, styles.Chrome{}))
 	narrowLines := strings.Count(narrow, "\n")
 	wideLines := strings.Count(wide, "\n")
 	if narrowLines <= wideLines {
@@ -81,19 +84,19 @@ func TestRenderMarkdownWidthWrap(t *testing.T) {
 
 func TestMessageMarkdownCache(t *testing.T) {
 	msg := &Message{Role: RoleAgent, Text: "## Cached\n\nhello **world**"}
-	a := msg.cachedMarkdown(msg.Text, 50)
+	a := msg.cachedMarkdown(msg.Text, 50, styles.Chrome{})
 	if msg.md == "" || msg.mdSource != msg.Text || msg.mdWidth != 50 {
 		t.Fatalf("cache not populated: md=%q src=%q w=%d", msg.md, msg.mdSource, msg.mdWidth)
 	}
 	msg.md = "SENTINEL"
-	b := msg.cachedMarkdown(msg.Text, 50)
+	b := msg.cachedMarkdown(msg.Text, 50, styles.Chrome{})
 	if b != "SENTINEL" {
 		t.Fatalf("expected cache hit, got %q", b)
 	}
 	_ = a
 
 	msg.Text += "!"
-	c := msg.cachedMarkdown(msg.Text, 50)
+	c := msg.cachedMarkdown(msg.Text, 50, styles.Chrome{})
 	if c == "SENTINEL" {
 		t.Fatal("expected cache invalidate on Text change")
 	}
@@ -101,12 +104,19 @@ func TestMessageMarkdownCache(t *testing.T) {
 		t.Fatalf("cache source not updated: %q vs %q", msg.mdSource, msg.Text)
 	}
 
-	d := msg.cachedMarkdown(msg.Text, 40)
+	d := msg.cachedMarkdown(msg.Text, 40, styles.Chrome{})
 	if d == c && msg.mdWidth != 40 {
 		t.Fatal("expected re-render on width change")
 	}
 	if msg.mdWidth != 40 {
 		t.Fatalf("width not updated: %d", msg.mdWidth)
+	}
+
+	// Theme change (e.g. BackgroundColorMsg) must invalidate cached markdown.
+	msg.md = "SENTINEL"
+	tinted := styles.NewChrome(color.RGBA{R: 0x18, G: 0x18, B: 0x18, A: 0xff}, true)
+	if got := msg.cachedMarkdown(msg.Text, 40, tinted); got == "SENTINEL" {
+		t.Fatal("expected cache invalidate on chrome change")
 	}
 }
 
@@ -140,7 +150,7 @@ func TestStreamSplit(t *testing.T) {
 
 func TestStreamingMarkdown(t *testing.T) {
 	msg := &Message{Role: RoleAgent, Text: "## Summary\n\nHere is "}
-	out := stripANSI(msg.streamingMarkdown(msg.Text, 60))
+	out := stripANSI(msg.streamingMarkdown(msg.Text, 60, styles.Chrome{}))
 	if strings.Contains(out, "##") {
 		t.Fatalf("heading should be styled without hashes: %q", out)
 	}
@@ -152,7 +162,7 @@ func TestStreamingMarkdown(t *testing.T) {
 	}
 
 	open := &Message{Role: RoleAgent, Text: "Intro.\n\n```go\nfunc main() {\n"}
-	openOut := stripANSI(open.streamingMarkdown(open.Text, 60))
+	openOut := stripANSI(open.streamingMarkdown(open.Text, 60, styles.Chrome{}))
 	if !strings.Contains(openOut, "Intro.") {
 		t.Fatalf("missing settled prose: %q", openOut)
 	}
@@ -163,18 +173,18 @@ func TestStreamingMarkdown(t *testing.T) {
 
 func TestStreamingMarkdownCache(t *testing.T) {
 	msg := &Message{Role: RoleAgent, Text: "## Done\n\npartial"}
-	_ = msg.streamingMarkdown(msg.Text, 50)
+	_ = msg.streamingMarkdown(msg.Text, 50, styles.Chrome{})
 	if msg.mdSource != "## Done" {
 		t.Fatalf("cache should key settled prefix, got %q", msg.mdSource)
 	}
 	msg.md = "SENTINEL"
 	msg.Text = "## Done\n\npartial more"
-	out := msg.streamingMarkdown(msg.Text, 50)
+	out := msg.streamingMarkdown(msg.Text, 50, styles.Chrome{})
 	if !strings.Contains(out, "SENTINEL") {
 		t.Fatalf("tail growth should hit settled cache: %q", out)
 	}
 	msg.Text = "## Done\n\nnext\n\npartial"
-	_ = msg.streamingMarkdown(msg.Text, 50)
+	_ = msg.streamingMarkdown(msg.Text, 50, styles.Chrome{})
 	if msg.md == "SENTINEL" {
 		t.Fatal("new settled boundary should invalidate cache")
 	}
@@ -182,13 +192,13 @@ func TestStreamingMarkdownCache(t *testing.T) {
 
 func TestMessageRenderStreamingPlain(t *testing.T) {
 	msg := &Message{Role: RoleAgent, Text: "```go\nfunc main() {\n"}
-	plain := stripANSI(msg.streamingMarkdown(msg.Text, 40))
+	plain := stripANSI(msg.streamingMarkdown(msg.Text, 40, styles.Chrome{}))
 	if !strings.Contains(plain, "```go") {
 		t.Fatalf("streaming should keep raw fence: %q", plain)
 	}
 
 	closed := &Message{Role: RoleAgent, Text: "```go\nfunc main() {}\n```"}
-	rendered := stripANSI(closed.render(40, 0, lipgloss.NewStyle(), false))
+	rendered := stripANSI(closed.render(40, 0, styles.Chrome{}, false))
 	if strings.Contains(rendered, "```go") {
 		t.Fatalf("finalized fenced block should not show fence markers: %q", rendered)
 	}
@@ -202,7 +212,7 @@ func TestPlainAgentMatchesMarkdownWrap(t *testing.T) {
 	// Ignore lipgloss trailing pad — only break positions matter.
 	in := strings.Repeat("word ", 30)
 	plain := trimRightLines(stripANSI(plainAgent(in, 40)))
-	md := trimRightLines(stripANSI(renderMarkdown(in, 40)))
+	md := trimRightLines(stripANSI(renderMarkdown(in, 40, styles.Chrome{})))
 	if plain != md {
 		t.Fatalf("wrap mismatch:\nplain=%q\nmd=%q", plain, md)
 	}
@@ -218,7 +228,7 @@ func trimRightLines(s string) string {
 
 func TestRenderMarkdownCodeBlockUsesANSI(t *testing.T) {
 	in := "```go\nfunc main() { println(\"hi\") }\n```\n"
-	out := renderMarkdown(in, 60)
+	out := renderMarkdown(in, 60, styles.Chrome{})
 	if !strings.Contains(stripANSI(out), "func main()") {
 		t.Fatalf("missing code body: %q", stripANSI(out))
 	}
@@ -230,7 +240,7 @@ func TestRenderMarkdownCodeBlockUsesANSI(t *testing.T) {
 func TestRenderMarkdownUnlabeledFenceDefaultFG(t *testing.T) {
 	// Unlabeled fences must not use chroma Error tint or forced native Text→white.
 	in := "```\ncmd/zeta\n  ├── internal/tools\n  └── internal/paths\n```\n"
-	out := renderMarkdown(in, 80)
+	out := renderMarkdown(in, 80, styles.Chrome{})
 	if strings.Contains(out, "\x1b[31m\x1b[47m") {
 		t.Fatalf("unlabeled fence should not use Error style: %q", out)
 	}
@@ -244,8 +254,8 @@ func TestRenderMarkdownUnlabeledFenceDefaultFG(t *testing.T) {
 }
 
 func TestRenderMarkdownFenceSpacing(t *testing.T) {
-	bare := trimRightLines(stripANSI(renderMarkdown("before\n\n```\ndiagram\n```\n\nafter\n", 40)))
-	goBlock := trimRightLines(stripANSI(renderMarkdown("before\n\n```go\nx\n```\n\nafter\n", 40)))
+	bare := trimRightLines(stripANSI(renderMarkdown("before\n\n```\ndiagram\n```\n\nafter\n", 40, styles.Chrome{})))
+	goBlock := trimRightLines(stripANSI(renderMarkdown("before\n\n```go\nx\n```\n\nafter\n", 40, styles.Chrome{})))
 	for name, out := range map[string]string{"bare": bare, "go": goBlock} {
 		if !strings.Contains(out, "before\n\n") || !strings.Contains(out, "\n\nafter") {
 			t.Fatalf("%s missing vertical spacing: %q", name, out)
@@ -253,8 +263,57 @@ func TestRenderMarkdownFenceSpacing(t *testing.T) {
 	}
 }
 
+func TestRenderMarkdownDiffFenceBackgrounds(t *testing.T) {
+	chrome := styles.NewChrome(color.RGBA{R: 0x18, G: 0x18, B: 0x18, A: 0xff}, true)
+	in := strings.Join([]string{
+		"Here is the change:",
+		"",
+		"```diff",
+		"diff --git a/main.go b/main.go",
+		"--- a/main.go",
+		"+++ b/main.go",
+		"@@ -1,3 +1,3 @@",
+		" func run() {",
+		"-    return oldCall(1)",
+		"+    return newCall(1)",
+		" }",
+		"```",
+		"",
+		"Done.",
+	}, "\n")
+
+	out := renderMarkdown(in, 50, chrome)
+	plain := trimRightLines(stripANSI(out))
+	if !strings.Contains(plain, "Here is the change:") || !strings.Contains(plain, "Done.") {
+		t.Fatalf("missing surrounding prose:\n%s", plain)
+	}
+	if !strings.Contains(plain, "diff --git a/main.go b/main.go") || !strings.Contains(plain, "@@ -1,3 +1,3 @@") {
+		t.Fatalf("diff headers should remain visible in markdown diff blocks:\n%s", plain)
+	}
+	for _, want := range []string{
+		bgSGR(chrome.DiffDelGutterBg), bgSGR(chrome.DiffDelBg), bgSGR(chrome.DiffDelEmphBg),
+		bgSGR(chrome.DiffAddGutterBg), bgSGR(chrome.DiffAddBg), bgSGR(chrome.DiffAddEmphBg),
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("markdown diff fence missing %s", want)
+		}
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if w := ansi.StringWidth(line); w > 50 {
+			t.Errorf("line exceeded width 50 (%d): %q", w, stripANSI(line))
+		}
+	}
+
+	// Nested ```diff inside a 4-backtick markdown fence must stay untouched.
+	nested := "````markdown\n```diff\n-old\n+new\n```\n````\n"
+	nestedOut := renderMarkdown(nested, 50, chrome)
+	if strings.Contains(nestedOut, bgSGR(chrome.DiffAddBg)) {
+		t.Errorf("nested diff fence inside outer markdown fence should not be split: %q", nestedOut)
+	}
+}
+
 func TestRenderMarkdownEmpty(t *testing.T) {
-	if got := renderMarkdown("", 40); got != "" {
+	if got := renderMarkdown("", 40, styles.Chrome{}); got != "" {
 		t.Fatalf("empty input: got %q", got)
 	}
 }

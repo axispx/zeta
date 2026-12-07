@@ -396,6 +396,41 @@ func TestBuildDiffRowsTintsAndTruncates(t *testing.T) {
 	}
 }
 
+func TestBuildDiffRowsGutterAndIntralineTints(t *testing.T) {
+	d := gitdiff.Parse(strings.Join([]string{
+		"@@ -1,3 +1,3 @@",
+		" func run() {",
+		"-    return compute(oldVal, 1)",
+		"+    return compute(newVal, 2)",
+		" }",
+	}, "\n"))
+	chrome := styles.NewChrome(testBg{}, true)
+	rows := buildDiffRows(d, "app.go", 50, chrome)
+	if len(rows) != 4 {
+		t.Fatalf("rows = %d, want 4", len(rows))
+	}
+
+	delRow, addRow := rows[1], rows[2]
+	for _, want := range []string{bgSGR(chrome.DiffDelGutterBg), bgSGR(chrome.DiffDelBg), bgSGR(chrome.DiffDelEmphBg)} {
+		if !strings.Contains(delRow, want) {
+			t.Errorf("del row missing %s: %q", want, delRow)
+		}
+	}
+	for _, want := range []string{bgSGR(chrome.DiffAddGutterBg), bgSGR(chrome.DiffAddBg), bgSGR(chrome.DiffAddEmphBg)} {
+		if !strings.Contains(addRow, want) {
+			t.Errorf("add row missing %s: %q", want, addRow)
+		}
+	}
+	// Truncating a line with intra-line spans beyond the cut point must not panic
+	// and must still fit width exactly.
+	longDiff := gitdiff.Parse("@@ -1 +1 @@\n-keep " + strings.Repeat("a", 80) + " oldEnd\n+keep " + strings.Repeat("a", 80) + " newEnd\n")
+	for i, r := range buildDiffRows(longDiff, "app.go", 30, chrome) {
+		if w := ansi.StringWidth(r); w != 30 {
+			t.Errorf("truncated row %d width = %d, want 30", i, w)
+		}
+	}
+}
+
 func TestBuildDiffRowsSpecialCases(t *testing.T) {
 	chrome := styles.NewChrome(nil, true)
 	if r := buildDiffRows(gitdiff.Diff{Binary: true}, "a.png", 30, chrome); !strings.Contains(ansi.Strip(r[0]), "Binary") {

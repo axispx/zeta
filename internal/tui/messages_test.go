@@ -37,7 +37,7 @@ func TestRenderToolGroupCollapses(t *testing.T) {
 		{Role: RoleTool, Text: "read d.go", Tool: tools.Read},
 		{Role: RoleTool, Text: "grep x", Tool: tools.Grep},
 	}
-	out := renderToolGroup(msgs, 80, 0)
+	out := renderToolGroup(msgs, 80, 0, styles.Chrome{})
 	if !strings.Contains(out, "Read, grepped") {
 		t.Fatalf("missing verb header: %q", out)
 	}
@@ -66,7 +66,7 @@ func TestRenderToolGroupBashSplits(t *testing.T) {
 		{Role: RoleTool, Text: "bash pwd", Tool: tools.Bash},
 		{Role: RoleTool, Text: "read d.go", Tool: tools.Read},
 	}
-	out := renderToolGroup(msgs, 0, 0)
+	out := renderToolGroup(msgs, 0, 0, styles.Chrome{})
 	if !strings.Contains(out, "Read") || !strings.Contains(out, "2 files") {
 		t.Fatalf("missing first group: %q", out)
 	}
@@ -95,7 +95,7 @@ func TestRenderToolGroupBashSplits(t *testing.T) {
 func TestRenderToolClusterSingleShowsVerb(t *testing.T) {
 	out := stripANSI(renderToolGroup([]Message{
 		{Role: RoleTool, Text: "read a.go", Tool: tools.Read},
-	}, 0, 0))
+	}, 0, 0, styles.Chrome{}))
 	if !strings.HasPrefix(out, "Read  1 file\nread a.go") {
 		t.Fatalf("single tool: %q", out)
 	}
@@ -109,7 +109,7 @@ func TestRenderEditCall(t *testing.T) {
 		Status: ToolOK,
 		Out:    "--- hello.txt\n+++ hello.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n",
 	}
-	out := renderEditCall(m)
+	out := renderEditCall(m, 0, styles.Chrome{})
 	plain := stripANSI(out)
 	if !strings.HasPrefix(plain, "Edited  hello.txt  +1  -1\n") {
 		t.Fatalf("header: %q", plain)
@@ -124,7 +124,7 @@ func TestRenderEditCall(t *testing.T) {
 		t.Fatalf("missing guttered context: %q", plain)
 	}
 	// Markdown-style list content must not glue into "+-" / "--".
-	_, _, body := formatUnifiedDiff("@@ -1 +1 @@\n-- item\n+- item\n")
+	_, _, body := formatUnifiedDiff("@@ -1 +1 @@\n-- item\n+- item\n", "", 0, styles.Chrome{})
 	list := stripANSI(body)
 	if strings.Contains(list, "@@") {
 		t.Fatalf("should omit hunk header: %q", list)
@@ -138,12 +138,12 @@ func TestRenderEditCall(t *testing.T) {
 }
 
 func TestRenderEditCallNoDiff(t *testing.T) {
-	out := stripANSI(renderEditCall(Message{Role: RoleTool, Text: "edit x", Tool: tools.Edit, Status: ToolOK}))
+	out := stripANSI(renderEditCall(Message{Role: RoleTool, Text: "edit x", Tool: tools.Edit, Status: ToolOK}, 0, styles.Chrome{}))
 	if out != "Edited  x" {
 		t.Fatalf("got %q", out)
 	}
 	// Empty-file create / no-op: tool returns "" — never prose in Out.
-	out = stripANSI(renderEditCall(Message{Role: RoleTool, Text: "create empty.txt", Tool: tools.Edit, Status: ToolOK, Out: ""}))
+	out = stripANSI(renderEditCall(Message{Role: RoleTool, Text: "create empty.txt", Tool: tools.Edit, Status: ToolOK, Out: ""}, 0, styles.Chrome{}))
 	if out != "Created  empty.txt" {
 		t.Fatalf("empty create: %q", out)
 	}
@@ -158,7 +158,7 @@ func TestRenderEditCallPendingVerbs(t *testing.T) {
 		{"write a.go", "Writing  a.go"},
 	}
 	for _, tc := range cases {
-		out := stripANSI(renderEditCall(Message{Role: RoleTool, Text: tc.text, Tool: tools.Edit}))
+		out := stripANSI(renderEditCall(Message{Role: RoleTool, Text: tc.text, Tool: tools.Edit}, 0, styles.Chrome{}))
 		if !strings.HasPrefix(out, tc.want) {
 			t.Fatalf("%q: got %q, want prefix %q", tc.text, out, tc.want)
 		}
@@ -172,7 +172,7 @@ func TestRenderEditCallCreated(t *testing.T) {
 		Tool:   tools.Edit,
 		Status: ToolOK,
 		Out:    "--- hello.txt\n+++ hello.txt\n@@ -0,0 +1 @@\n+hi\n",
-	}))
+	}, 0, styles.Chrome{}))
 	if !strings.HasPrefix(out, "Created  hello.txt  +1\n") {
 		t.Fatalf("got %q", out)
 	}
@@ -185,7 +185,7 @@ func TestRenderEditCallShowsPath(t *testing.T) {
 		Tool:   tools.Edit,
 		Status: ToolOK,
 		Out:    "--- a\n+++ b\n@@ -1,2 +1,3 @@\n a\n-b\n+c\n+d\n",
-	}))
+	}, 0, styles.Chrome{}))
 	first, _, _ := strings.Cut(out, "\n")
 	if first != "Edited  internal/tui/tool_render.go  +2  -1" {
 		t.Fatalf("got %q", first)
@@ -193,7 +193,7 @@ func TestRenderEditCallShowsPath(t *testing.T) {
 }
 
 func TestCountDiffLines(t *testing.T) {
-	adds, dels, _ := formatUnifiedDiff("--- a\n+++ b\n@@ -1 +1,2 @@\n-old\n+new\n+extra\n")
+	adds, dels, _ := formatUnifiedDiff("--- a\n+++ b\n@@ -1 +1,2 @@\n-old\n+new\n+extra\n", "", 0, styles.Chrome{})
 	if adds != 2 || dels != 1 {
 		t.Fatalf("adds=%d dels=%d", adds, dels)
 	}

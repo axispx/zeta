@@ -134,11 +134,32 @@ func agentRenderer(width int) (*glamour.TermRenderer, error) {
 }
 
 // renderMarkdown styles markdown for the agent transcript at the given wrap width.
-// On failure it falls back to plain AgentMsg wrapping.
-func renderMarkdown(text string, width int) string {
+// Top-level ```diff / ```patch fences render with background tints and intra-line
+// emphasis derived from chrome. On glamour failure it falls back to plain wrapping.
+func renderMarkdown(text string, width int, chrome styles.Chrome) string {
 	if text == "" {
 		return ""
 	}
+	blocks, hasDiff := splitMarkdownDiffBlocks(text)
+	if !hasDiff {
+		return renderGlamour(text, width)
+	}
+	var parts []string
+	for _, blk := range blocks {
+		var rendered string
+		if blk.diff {
+			rendered = formatMarkdownDiff(blk.body, width, chrome)
+		} else if strings.TrimSpace(blk.body) != "" {
+			rendered = renderGlamour(blk.body, width)
+		}
+		if rendered != "" {
+			parts = append(parts, rendered)
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+func renderGlamour(text string, width int) string {
 	r, err := agentRenderer(width)
 	if err != nil {
 		return plainAgent(text, width)
@@ -150,30 +171,111 @@ func renderMarkdown(text string, width int) string {
 	return strings.TrimSpace(out)
 }
 
+type mdBlock struct {
+	diff bool
+	body string
+}
+
+// splitMarkdownDiffBlocks splits markdown into alternating prose/code segments
+// and top-level ```diff / ```patch fenced blocks. Nested fences inside outer
+// code blocks are left untouched.
+func splitMarkdownDiffBlocks(text string) ([]mdBlock, bool) {
+	lines := strings.Split(text, "\n")
+	var (
+		blocks  []mdBlock
+		mdLines []string
+		diffBuf []string
+		inFence bool
+		inDiff  bool
+		open    fence
+		hasDiff bool
+	)
+	flushMD := func() {
+		if len(mdLines) > 0 {
+			blocks = append(blocks, mdBlock{body: strings.Join(mdLines, "\n")})
+			mdLines = mdLines[:0]
+		}
+	}
+
+	for _, line := range lines {
+		f, isFence := parseFenceLine(line)
+		switch {
+		case inDiff:
+			if isFence && f.closes(open) {
+				blocks = append(blocks, mdBlock{diff: true, body: strings.Join(diffBuf, "\n")})
+				diffBuf = diffBuf[:0]
+				inDiff, inFence = false, false
+			} else {
+				diffBuf = append(diffBuf, line)
+			}
+		case inFence:
+			mdLines = append(mdLines, line)
+			if isFence && f.closes(open) {
+				inFence = false
+			}
+		default:
+			if isFence {
+				if isDiffFenceLang(f.lang) && leadingSpaces(line) <= 3 {
+					flushMD()
+					inFence, inDiff, open, hasDiff = true, true, f, true
+					continue
+				}
+				inFence, open = true, f
+			}
+			mdLines = append(mdLines, line)
+		}
+	}
+	if inDiff {
+		blocks = append(blocks, mdBlock{diff: true, body: strings.Join(diffBuf, "\n")})
+	} else {
+		flushMD()
+	}
+	return blocks, hasDiff
+}
+
+func isDiffFenceLang(info string) bool {
+	lang, _, _ := strings.Cut(strings.TrimSpace(info), " ")
+	lang = strings.ToLower(lang)
+	return lang == "diff" || lang == "patch"
+}
+
+func leadingSpaces(line string) int {
+	n := 0
+	for n < len(line) && line[n] == ' ' {
+		n++
+	}
+	if n < len(line) && line[n] == '\t' {
+		return 4
+	}
+	return n
+}
+
 // fence is a markdown fence line (``` / ~~~), optionally with an info string.
 type fence struct {
-	marker string // "```" or "~~~"
+	marker string // run of 3+ '`' or '~'
 	lang   string // info string; empty on closers per CommonMark
 }
 
 func (f fence) closes(open fence) bool {
-	return f.marker == open.marker && f.lang == ""
+	return f.lang == "" && len(f.marker) >= len(open.marker) && f.marker[0] == open.marker[0]
 }
 
 func parseFenceLine(line string) (fence, bool) {
 	trimmed := strings.TrimLeft(line, " \t")
-	var marker string
-	switch {
-	case strings.HasPrefix(trimmed, "```"):
-		marker = "```"
-	case strings.HasPrefix(trimmed, "~~~"):
-		marker = "~~~"
-	default:
+	if len(trimmed) < 3 || (trimmed[0] != '`' && trimmed[0] != '~') {
+		return fence{}, false
+	}
+	ch := trimmed[0]
+	n := 0
+	for n < len(trimmed) && trimmed[n] == ch {
+		n++
+	}
+	if n < 3 {
 		return fence{}, false
 	}
 	return fence{
-		marker: marker,
-		lang:   strings.TrimSpace(trimmed[len(marker):]),
+		marker: trimmed[:n],
+		lang:   strings.TrimSpace(trimmed[n:]),
 	}, true
 }
 

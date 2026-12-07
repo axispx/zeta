@@ -40,10 +40,26 @@ type Message struct {
 	Status ToolStatus // RoleTool lifecycle; zero value is ToolRunning
 	Styled bool       // RoleSystem: Text already carries ANSI styling
 
-	// Cached markdown render for RoleAgent (keyed by source text + width).
+	// Cached markdown render for RoleAgent (keyed by source text + width + diff theme).
 	md       string
 	mdWidth  int
 	mdSource string
+	mdChrome diffChromeKey
+}
+
+type diffChromeKey struct {
+	add, del, addGutter, delGutter, addEmph, delEmph [4]uint32
+}
+
+func chromeDiffKey(c styles.Chrome) diffChromeKey {
+	return diffChromeKey{
+		add:       bgKey(c.DiffAddBg),
+		del:       bgKey(c.DiffDelBg),
+		addGutter: bgKey(c.DiffAddGutterBg),
+		delGutter: bgKey(c.DiffDelGutterBg),
+		addEmph:   bgKey(c.DiffAddEmphBg),
+		delEmph:   bgKey(c.DiffDelEmphBg),
+	}
 }
 
 // newToolMessage builds a transcript tool row.
@@ -53,29 +69,29 @@ func newToolMessage(label, name string) Message {
 
 // render formats the message for the transcript.
 // When live is true, agent messages use progressive settled/tail rendering.
-func (m *Message) render(width int, topMargin int, userMsg lipgloss.Style, live bool) string {
-	body := m.renderBody(width, userMsg, live)
+func (m *Message) render(width int, topMargin int, chrome styles.Chrome, live bool) string {
+	body := m.renderBody(width, chrome, live)
 	if topMargin > 0 {
 		return lipgloss.NewStyle().MarginTop(topMargin).Render(body)
 	}
 	return body
 }
 
-func (m *Message) renderBody(width int, userMsg lipgloss.Style, live bool) string {
+func (m *Message) renderBody(width int, chrome styles.Chrome, live bool) string {
 	switch m.Role {
 	case RoleUser:
-		s := userMsg
+		s := chrome.UserMsg()
 		if width <= 0 {
 			return s.Render(composerPrompt + m.Text)
 		}
 		// Dim glyph in its own column so wrapped lines hang under the text.
-		piece := lipgloss.NewStyle().Background(userMsg.GetBackground())
-		innerW := max(width-userMsg.GetHorizontalFrameSize()-inputPromptWidth, 1)
+		piece := lipgloss.NewStyle().Background(s.GetBackground())
+		innerW := max(width-s.GetHorizontalFrameSize()-inputPromptWidth, 1)
 		glyph := piece.Foreground(styles.Dim).Width(inputPromptWidth).Render(composerPrompt)
 		text := piece.Width(innerW).Render(m.Text)
 		return s.Width(width).Render(lipgloss.JoinHorizontal(lipgloss.Top, glyph, text))
 	case RoleAgent:
-		return m.renderAgent(width, live)
+		return m.renderAgent(width, chrome, live)
 	case RoleTool:
 		return widthBody(styles.ToolMsg.Render(m.Text), width)
 	case RoleError:
@@ -89,22 +105,25 @@ func (m *Message) renderBody(width int, userMsg lipgloss.Style, live bool) strin
 }
 
 // renderAgent paints assistant text as markdown, streaming while live.
-func (m *Message) renderAgent(width int, live bool) string {
+func (m *Message) renderAgent(width int, chrome styles.Chrome, live bool) string {
 	if live {
-		return m.streamingMarkdown(m.Text, width)
+		return m.streamingMarkdown(m.Text, width, chrome)
 	}
-	return m.cachedMarkdown(m.Text, width)
+	return m.cachedMarkdown(m.Text, width, chrome)
 }
 
-// cachedMarkdown renders source via glamour, keyed by source+width.
-func (m *Message) cachedMarkdown(source string, width int) string {
-	if m.md != "" && m.mdWidth == width && m.mdSource == source {
+// cachedMarkdown renders source via glamour (with tinted diff fences), keyed by
+// source, width, and diff chrome.
+func (m *Message) cachedMarkdown(source string, width int, chrome styles.Chrome) string {
+	ck := chromeDiffKey(chrome)
+	if m.md != "" && m.mdWidth == width && m.mdSource == source && m.mdChrome == ck {
 		return m.md
 	}
-	out := renderMarkdown(source, width)
+	out := renderMarkdown(source, width, chrome)
 	m.md = out
 	m.mdWidth = width
 	m.mdSource = source
+	m.mdChrome = ck
 	return out
 }
 
@@ -112,15 +131,15 @@ func (m *Message) cachedMarkdown(source string, width int) string {
 // keeping the in-progress tail plain to avoid half-open fence/inline flicker.
 // Reuses md cache keyed by the settled prefix so glamour runs only when a
 // block boundary advances — not on every delta.
-func (m *Message) streamingMarkdown(source string, width int) string {
+func (m *Message) streamingMarkdown(source string, width int, chrome styles.Chrome) string {
 	settled, tail := streamSplit(source)
 	switch {
 	case settled == "":
 		return plainAgent(tail, width)
 	case tail == "":
-		return m.cachedMarkdown(source, width)
+		return m.cachedMarkdown(source, width, chrome)
 	default:
-		return m.cachedMarkdown(settled, width) + "\n\n" + plainAgent(tail, width)
+		return m.cachedMarkdown(settled, width, chrome) + "\n\n" + plainAgent(tail, width)
 	}
 }
 

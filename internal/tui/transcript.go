@@ -144,7 +144,6 @@ func (t *transcript) renderMessages(start, end int, chrome styles.Chrome, turn *
 		return ""
 	}
 
-	userMsg := chrome.UserMsg()
 	streaming := turn != nil && turn.streaming
 	atEnd := end == len(t.messages)
 
@@ -159,7 +158,7 @@ func (t *transcript) renderMessages(start, end int, chrome styles.Chrome, turn *
 		}
 
 		if run := toolRunAt(t.messages, i); run != nil {
-			b.WriteString(indentLines(renderToolGroup(run, t.textW(), top), styles.ContentInset))
+			b.WriteString(indentLines(renderToolGroup(run, t.textW(), top, chrome), styles.ContentInset))
 			i += len(run)
 			continue
 		}
@@ -167,9 +166,9 @@ func (t *transcript) renderMessages(start, end int, chrome styles.Chrome, turn *
 		msg := &t.messages[i]
 		live := streaming && atEnd && i == len(t.messages)-1 && msg.Role == RoleAgent
 		if msg.Role == RoleUser {
-			b.WriteString(msg.render(t.contentW, top, userMsg, live))
+			b.WriteString(msg.render(t.contentW, top, chrome, live))
 		} else {
-			b.WriteString(indentLines(msg.render(t.textW(), top, userMsg, live), styles.ContentInset))
+			b.WriteString(indentLines(msg.render(t.textW(), top, chrome, live), styles.ContentInset))
 		}
 		i++
 	}
