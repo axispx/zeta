@@ -589,3 +589,73 @@ func TestReplaceKeepsRoot(t *testing.T) {
 		t.Fatalf("an explicit root should replace the old one, got %q", got)
 	}
 }
+
+func TestAcceptEdits(t *testing.T) {
+	root := t.TempDir()
+	var s Session
+
+	// Defaults to off (ask on edit).
+	if s.AcceptEdits() {
+		t.Fatal("accept-edits must default to false")
+	}
+	if got := Classify(nil, &s, root, tools.Edit, json.RawMessage(`{"path":"a.go"}`)); got != policy.Ask {
+		t.Fatalf("edit with accept-edits off = %v, want Ask", got)
+	}
+
+	// Nil session is safe.
+	var nilSess *Session
+	nilSess.SetAcceptEdits(true)
+	if nilSess.AcceptEdits() || nilSess.ToggleAcceptEdits() {
+		t.Fatal("nil session must stay false")
+	}
+
+	// Turning it on allows in-workspace edits and writes (including .env.example).
+	if !s.ToggleAcceptEdits() || !s.AcceptEdits() {
+		t.Fatal("ToggleAcceptEdits should turn on")
+	}
+	for _, tc := range []struct {
+		tool, path string
+	}{
+		{tools.Edit, "a.go"},
+		{tools.Write, "sub/b.go"},
+		{tools.Write, ".env.example"},
+	} {
+		args, _ := json.Marshal(map[string]string{"path": tc.path})
+		if got := Classify(nil, &s, root, tc.tool, args); got != policy.Allow {
+			t.Errorf("%s %s with accept-edits on = %v, want Allow", tc.tool, tc.path, got)
+		}
+	}
+
+	// Outside-workspace edits, dotenv secrets, bash, and outside reads still ask.
+	for _, tc := range []struct {
+		tool, args string
+	}{
+		{tools.Edit, `{"path":"../escape.go"}`},
+		{tools.Write, `{"path":"../escape.go"}`},
+		{tools.Edit, `{"path":".env"}`},
+		{tools.Write, `{"path":"sub/.env.local"}`},
+		{tools.Edit, `{"path":""}`},
+		{tools.Bash, `{"command":"rm -rf build"}`},
+	} {
+		if got := Classify(nil, &s, root, tc.tool, json.RawMessage(tc.args)); got != policy.Ask {
+			t.Errorf("%s %s must still ask, got %v", tc.tool, tc.args, got)
+		}
+	}
+	if got := Classify(nil, &s, root, tools.Read, existingOutside(t)); got != policy.Ask {
+		t.Errorf("outside read must still ask, got %v", got)
+	}
+
+	// Explicit policy deny always wins over accept-edits.
+	deny := NewRules(policy.Policy{Rules: []policy.Rule{{Tool: tools.Edit, Path: "a.go", Action: policy.ActionDeny}}})
+	if got := Classify(deny, &s, root, tools.Edit, json.RawMessage(`{"path":"a.go"}`)); got != policy.Deny {
+		t.Fatalf("deny must beat accept-edits, got %v", got)
+	}
+
+	// Toggling back off restores per-edit prompts.
+	if s.ToggleAcceptEdits() || s.AcceptEdits() {
+		t.Fatal("second ToggleAcceptEdits should turn off")
+	}
+	if got := Classify(nil, &s, root, tools.Edit, json.RawMessage(`{"path":"a.go"}`)); got != policy.Ask {
+		t.Fatalf("edit after toggling off = %v, want Ask", got)
+	}
+}

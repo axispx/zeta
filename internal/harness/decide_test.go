@@ -337,3 +337,37 @@ func TestChangeNeedsReason(t *testing.T) {
 		t.Fatalf("denied edit without reason: %v", g)
 	}
 }
+
+func TestClassifyAcceptEdits(t *testing.T) {
+	root := t.TempDir()
+	var grants permission.Session
+	grants.SetAcceptEdits(true)
+	empty := permission.NewRules(policy.Policy{})
+
+	// In-workspace edit/write with a reason runs without prompting.
+	for _, name := range []string{tools.Edit, tools.Write} {
+		args := json.RawMessage(`{"path":"a.go","reason":"update handler"}`)
+		if g := Classify(empty, &grants, root, name, args); g != WaitNone {
+			t.Fatalf("%s with accept-edits on: %v, want WaitNone", name, g)
+		}
+		// Still requires a reason.
+		bare := json.RawMessage(`{"path":"a.go"}`)
+		if g := Classify(empty, &grants, root, name, bare); g != WaitNeedsReason {
+			t.Fatalf("%s without reason: %v, want WaitNeedsReason", name, g)
+		}
+	}
+
+	// Outside-workspace and dotenv edits still prompt.
+	if g := Classify(empty, &grants, root, tools.Edit, json.RawMessage(`{"path":"../a.go","reason":"x"}`)); g != WaitPermission {
+		t.Fatalf("outside edit = %v, want WaitPermission", g)
+	}
+	if g := Classify(empty, &grants, root, tools.Write, json.RawMessage(`{"path":".env","reason":"x"}`)); g != WaitPermission {
+		t.Fatalf(".env write = %v, want WaitPermission", g)
+	}
+
+	// Policy deny still wins.
+	deny := permission.NewRules(policy.Policy{Rules: []policy.Rule{{Tool: tools.Edit, Action: policy.ActionDeny}}})
+	if g := Classify(deny, &grants, root, tools.Edit, json.RawMessage(`{"path":"a.go","reason":"x"}`)); g != WaitAutoDeny {
+		t.Fatalf("denied edit = %v, want WaitAutoDeny", g)
+	}
+}

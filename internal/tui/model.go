@@ -440,6 +440,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		case m.exclusiveJob():
 			// Block input while compaction runs.
 			return nil
+		case msg.String() == "shift+tab":
+			m.toggleAcceptEdits()
+			return nil
 		case msg.String() == "tab" && m.turn.current != nil && !m.composerIsEmpty():
 			return m.queueInput()
 		case msg.String() == "alt+up" && m.queue.hasState():

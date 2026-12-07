@@ -30,7 +30,17 @@ Rows read as answers, and a row that remembers something names the exact rule it
 | Read (outside workspace) | yes · yes, this directory for session · no                     |
 | Read (`.env` / `.env.*`) | yes · yes, remember this file · no                             |
 
-Edits and writes are always yes-or-no — every diff gets a review. Each one also carries the model's stated **reason**, shown under the path in the prompt. A call without one is refused before any prompt, and the model is told to retry with one, even when an `allow` rule would otherwise run it. The **remember** row appears only when a rule can be remembered — see [Remembered rules](#remembered-rules).
+Edits and writes ask per call by default — every diff gets a review, and the prompt itself is always yes-or-no. Each one also carries the model's stated **reason**, shown under the path in the prompt. A call without one is refused before any prompt, and the model is told to retry with one, even when an `allow` rule or accept-edits mode would otherwise run it. The **remember** row appears only when a rule can be remembered — see [Remembered rules](#remembered-rules).
+
+## Accept edits mode
+
+Press `Shift+Tab` to toggle **accept edits** for the current session (off by default; shown as `accept edits` in the footer while active). When on, in-workspace `edit` and `write` calls run without prompting so you can let the agent finish a pass and review the result in the changes panel (`Ctrl+L`). Pressing `Shift+Tab` while an in-workspace edit or write prompt is open turns the mode on and approves that call.
+
+Accept-edits mode is intentionally narrow:
+
+- **In-workspace edits and writes only** — outside-workspace targets and dotenv secrets (`.env`, `.env.*`; `.env.example` is allowed) still prompt every time.
+- **Deny rules still win** — a matching `deny` in `permissions.json` still blocks the call.
+- **Session-only** — resets to ask-on-edit on a new session (`/clear` or `/resume`), and shell commands stay governed by rules and auto review as usual.
 
 ## Prompt keys
 

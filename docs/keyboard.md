@@ -6,6 +6,7 @@
 | -------------------------------------- | ------------------------------------------- |
 | `Enter`                                | Send (busy: steer the running turn) |
 | `Tab`                                  | Busy: queue the text as a follow-up for after the turn |
+| `Shift+Tab`                            | Toggle session **accept edits** mode (auto-accept in-workspace edits/writes; off by default) |
 | `Alt+↑` / `Alt+↓`                      | Copy queued follow-ups into the input, newest first / back toward newest |
 | `↑` / `↓` or `Ctrl+P` / `Ctrl+N`       | Prompt history                              |
 | `Shift+Enter` / `Ctrl+J` / `Alt+Enter` | Newline                                     |

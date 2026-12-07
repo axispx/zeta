@@ -29,7 +29,7 @@ func testFooterCfg() config.Config {
 func TestInputFooterLayout(t *testing.T) {
 	cfg := testFooterCfg()
 	ws := workspace.Context{Cwd: "~/proj", Branch: "main"}
-	plain := stripANSI(inputFooter(80, ws, cfg, 18000))
+	plain := stripANSI(inputFooter(80, ws, cfg, 18000, false))
 	lines := strings.Split(plain, "\n")
 	if len(lines) != footerRows {
 		t.Fatalf("footer rows = %d, want %d:\n%s", len(lines), footerRows, plain)
@@ -41,6 +41,32 @@ func TestInputFooterLayout(t *testing.T) {
 	if !strings.HasSuffix(lines[0], "Test GPT-4 · 18%") || lipgloss.Width(lines[0]) != 80 {
 		t.Fatalf("top should end with model at full width: %q", lines[0])
 	}
+	if strings.Contains(lines[0], footerAcceptEditsLabel) {
+		t.Fatalf("accept-edits indicator should be hidden when off: %q", lines[0])
+	}
+}
+
+func TestInputFooterAcceptEdits(t *testing.T) {
+	cfg := testFooterCfg()
+	ws := workspace.Context{Cwd: "~/proj", Branch: "main"}
+	plain := stripANSI(inputFooter(80, ws, cfg, 18000, true))
+	if !strings.HasSuffix(plain, "accept edits · Test GPT-4 · 18%") || lipgloss.Width(plain) != 80 {
+		t.Fatalf("accept-edits footer: %q (w=%d)", plain, lipgloss.Width(plain))
+	}
+
+	// Still shown when no model is configured.
+	noModel := stripANSI(inputFooter(60, ws, config.Config{}, 0, true))
+	if !strings.HasSuffix(noModel, "accept edits · no config") || lipgloss.Width(noModel) != 60 {
+		t.Fatalf("no-model accept-edits footer: %q", noModel)
+	}
+
+	// Tight width never overflows and keeps the indicator visible.
+	for _, w := range []int{20, 14, 8} {
+		narrow := stripANSI(inputFooter(w, ws, cfg, 18000, true))
+		if got := lipgloss.Width(narrow); got > w {
+			t.Fatalf("width %d overflowed (%d): %q", w, got, narrow)
+		}
+	}
 }
 
 func TestInputFooterShowsReasoningEffort(t *testing.T) {
@@ -48,7 +74,7 @@ func TestInputFooterShowsReasoningEffort(t *testing.T) {
 	md := cfg.Providers["test"].Models["gpt-4"]
 	md.ReasoningEffort = "high"
 	cfg.Providers["test"].Models["gpt-4"] = md
-	out := stripANSI(inputFooter(80, workspace.Context{Cwd: "~/proj"}, cfg, 0))
+	out := stripANSI(inputFooter(80, workspace.Context{Cwd: "~/proj"}, cfg, 0, false))
 	lines := strings.Split(out, "\n")
 	if !strings.HasSuffix(lines[0], "Test GPT-4 High") {
 		t.Fatalf("top missing model/effort: %q", lines[0])

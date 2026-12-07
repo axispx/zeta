@@ -116,12 +116,14 @@ type turnAssistantMsg struct {
 	plan    *codex.PlanUsage
 }
 type turnToolStartMsg struct {
-	id     int
-	label  string
-	name   string
-	path   string
-	detail string
-	args   json.RawMessage // raw tool args (interactive tools)
+	id       int
+	label    string
+	name     string
+	path     string
+	detail   string
+	args     json.RawMessage // raw tool args (interactive tools)
+	fromLoop bool            // true for harness.Run events where gated is authoritative
+	gated    bool            // loop evaluated Gate=true and is awaiting a Reply
 }
 type turnSteerMsg struct {
 	id      int
@@ -242,12 +244,14 @@ func turnEventMsg(id int, evt harness.Event) tea.Msg {
 		return turnAssistantMsg{id: id, message: evt.Message, usage: evt.Usage, plan: evt.Plan}
 	case harness.KindToolStart:
 		return turnToolStartMsg{
-			id:     id,
-			label:  evt.Text,
-			name:   evt.Name,
-			path:   evt.Path,
-			detail: evt.Detail,
-			args:   evt.Args,
+			id:       id,
+			label:    evt.Text,
+			name:     evt.Name,
+			path:     evt.Path,
+			detail:   evt.Detail,
+			args:     evt.Args,
+			fromLoop: true,
+			gated:    evt.Gated,
 		}
 	case harness.KindToolOut:
 		return turnToolOutMsg{id: id, text: evt.Text, name: evt.Name}

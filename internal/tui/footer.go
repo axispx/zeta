@@ -16,26 +16,22 @@ import (
 const footerRows = 1
 
 var (
-	footerPathStyle   = lipgloss.NewStyle().Foreground(styles.Green)
-	footerBranchStyle = lipgloss.NewStyle().Foreground(styles.Red)
-	footerModelStyle  = lipgloss.NewStyle().Foreground(styles.Blue)
+	footerPathStyle        = lipgloss.NewStyle().Foreground(styles.Green)
+	footerBranchStyle      = lipgloss.NewStyle().Foreground(styles.Red)
+	footerModelStyle       = lipgloss.NewStyle().Foreground(styles.Blue)
+	footerAcceptEditsStyle = lipgloss.NewStyle().Foreground(styles.Yellow)
 )
+
+const footerAcceptEditsLabel = "accept edits"
 
 // inputFooter is one row under the input box:
 //
-//	cwd · branch                      model effort · %
-func inputFooter(width int, ws workspace.Context, cfg config.Config, contextTokens int64) string {
+//	cwd · branch                      [accept edits · ]model effort · %
+func inputFooter(width int, ws workspace.Context, cfg config.Config, contextTokens int64, acceptEdits bool) string {
 	if width < 1 {
 		return ""
 	}
-	model := footerModelLabel(cfg.ModelName(), cfg.ActiveReasoningEffort(), cfg.ActiveFast())
-	if u := formatUsage(contextTokens, cfg.ContextWindow()); u != "" && model != "" {
-		model += " · " + u
-	}
-	right := ""
-	if model != "" {
-		right = footerModelStyle.Render(truncateRight(model, width))
-	}
+	right := footerRight(width, cfg, contextTokens, acceptEdits)
 	leftMax := width
 	if rw := lipgloss.Width(right); rw > 0 {
 		leftMax = max(width-rw-1, 0)
@@ -46,6 +42,37 @@ func inputFooter(width int, ws workspace.Context, cfg config.Config, contextToke
 		top = left + strings.Repeat(" ", gap) + right
 	}
 	return top
+}
+
+// footerRight renders the right side of the footer: optional accept-edits mode
+// indicator and model/effort/usage label, fitted into width.
+func footerRight(width int, cfg config.Config, contextTokens int64, acceptEdits bool) string {
+	model := footerModelLabel(cfg.ModelName(), cfg.ActiveReasoningEffort(), cfg.ActiveFast())
+	if u := formatUsage(contextTokens, cfg.ContextWindow()); u != "" && model != "" {
+		model += " · " + u
+	}
+	if !acceptEdits {
+		if model == "" {
+			return ""
+		}
+		return footerModelStyle.Render(truncateRight(model, width))
+	}
+	if model == "" {
+		return footerAcceptEditsStyle.Render(truncateRight(footerAcceptEditsLabel, width))
+	}
+	const sep = " · "
+	if lipgloss.Width(footerAcceptEditsLabel)+lipgloss.Width(sep)+lipgloss.Width(model) <= width {
+		return footerAcceptEditsStyle.Render(footerAcceptEditsLabel) +
+			styles.SystemMsg.Render(sep) +
+			footerModelStyle.Render(model)
+	}
+	rem := width - lipgloss.Width(footerAcceptEditsLabel) - lipgloss.Width(sep)
+	if rem >= 2 {
+		return footerAcceptEditsStyle.Render(footerAcceptEditsLabel) +
+			styles.SystemMsg.Render(sep) +
+			footerModelStyle.Render(truncateRight(model, rem))
+	}
+	return footerAcceptEditsStyle.Render(truncateRight(footerAcceptEditsLabel, width))
 }
 
 // footerModelLabel is "model effort Fast": effort and the Fast marker are

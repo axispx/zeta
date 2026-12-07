@@ -168,8 +168,20 @@ func (m *Model) handleTurnToolStart(msg turnToolStartMsg) tea.Cmd {
 	}
 	m.refreshTranscript()
 
+	// When the loop already ran ungated (e.g. accept-edits was on when Gate
+	// ran, even if toggled off while the event was queued), do not open a
+	// prompt or send a reply it is not awaiting.
+	if msg.fromLoop && !msg.gated {
+		return waitTurn(m.turn.current)
+	}
 	// Agent only waits when harness.Classify matches Gate — do not send a Reply it isn't awaiting.
 	wait := harness.Classify(m.session.Rules, m.session.Grants, m.session.WS.Abs, msg.name, msg.args)
+	// If the loop gated this call and live state now allows it (e.g. user
+	// toggled accept-edits on while the event was queued), unblock it directly.
+	if msg.gated && wait == harness.WaitNone {
+		m.sendReply(harness.RunTool())
+		return waitTurn(m.turn.current)
+	}
 	// Calls the harness settles without the user (policy deny) are answered here.
 	if r, ok := harness.AutoReply(wait); ok {
 		m.transcript.messages[m.turn.current.activeTool].Status = ToolDenied

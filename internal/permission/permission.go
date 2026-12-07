@@ -84,8 +84,8 @@ func CallFor(plan policy.Policy, root, tool string, args json.RawMessage) Call {
 // Classify decides whether a tool call runs (policy.Allow), asks (policy.Ask), or
 // is denied (policy.Deny). Order: a policy deny always wins (over a session grant
 // too); then a session grant for this exact command; then an outside-read
-// directory grant; then a policy allow; then tools that need no decision;
-// otherwise ask.
+// directory grant; then a session accept-edits toggle for in-workspace edits;
+// then a policy allow; then tools that need no decision; otherwise ask.
 func Classify(rules *Rules, grants *Session, root, tool string, args json.RawMessage) policy.Outcome {
 	call := CallFor(rules.Policy(), root, tool, args)
 	outcome := rules.Policy().Evaluate(call.Match)
@@ -95,6 +95,8 @@ func Classify(rules *Rules, grants *Session, root, tool string, args json.RawMes
 	case grants.CmdGranted(call.Match.Command):
 		return policy.Allow
 	case grants.DirGranted(call) && !policy.EnvFile(call.Match.Path):
+		return policy.Allow
+	case grants.EditGranted(call):
 		return policy.Allow
 	case outcome == policy.Allow:
 		return policy.Allow
@@ -209,15 +211,67 @@ func (r *Rules) Replace(p policy.Policy) {
 	r.pol = p
 }
 
-// Session holds "allow for session" grants (harness-owned): the exact shell
-// commands the user approved for this session, and the directories allowed for
-// outside reads. A command grant is the command text as it was approved, so it
-// covers the call the prompt showed and nothing else — the session row must not
-// turn one approved command into a blanket shell approval.
+// Session holds session-scoped permission grants (harness-owned): exact shell
+// commands approved for this session, directories allowed for outside reads,
+// and whether in-workspace edits/writes auto-run without prompting. A command
+// grant is the command text as it was approved, so it covers the call the
+// prompt showed and nothing else — the session row must not turn one approved
+// command into a blanket shell approval.
 type Session struct {
-	mu   sync.Mutex
-	cmds map[string]bool
-	dirs []string
+	mu          sync.Mutex
+	cmds        map[string]bool
+	dirs        []string
+	acceptEdits bool
+}
+
+// AcceptEdits reports whether in-workspace edits and writes auto-run in this
+// session without prompting. Defaults to false (ask on edit).
+func (s *Session) AcceptEdits() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.acceptEdits
+}
+
+// SetAcceptEdits enables or disables auto-accepting in-workspace edits/writes
+// for this session.
+func (s *Session) SetAcceptEdits(v bool) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.acceptEdits = v
+}
+
+// ToggleAcceptEdits flips accept-edits mode and returns the new value.
+func (s *Session) ToggleAcceptEdits() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.acceptEdits = !s.acceptEdits
+	return s.acceptEdits
+}
+
+// IsWorkspaceEdit reports whether call is an in-workspace, non-dotenv edit or
+// write — the exact scope covered by accept-edits mode.
+func IsWorkspaceEdit(call Call) bool {
+	c, ok := ClassOf(call.Match.Tool)
+	return ok && c == ClassEdit && !call.Outside && call.Match.Path != "" && !policy.EnvFile(call.Match.Path)
+}
+
+// EditGranted reports whether call is auto-allowed by the session's
+// accept-edits mode. Outside-workspace targets and dotenv secrets are never
+// granted here.
+func (s *Session) EditGranted(call Call) bool {
+	if !IsWorkspaceEdit(call) {
+		return false
+	}
+	return s.AcceptEdits()
 }
 
 // CmdGranted reports whether this exact shell command was allowed for the session.

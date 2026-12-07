@@ -63,6 +63,7 @@ type Event struct {
 	Path   string          // KindToolStart: workspace path when relevant
 	Detail string          // KindToolStart: side-effect preview (diff); empty when unused
 	Args   json.RawMessage // KindToolStart: raw tool arguments
+	Gated  bool            // KindToolStart: loop evaluated Gate=true and is awaiting Decider
 	Denied bool            // KindTool: rejected by harness deny or cancel
 }
 
@@ -286,6 +287,7 @@ func (c Config) execTool(ctx context.Context, call ai.ToolCall, ev chan<- Event)
 		Path:   tools.ArgPath(args),
 		Detail: tools.Preview(c.Tools, call.Name, c.Root, args),
 	}
+	gated := c.Decider != nil && c.Gate != nil && c.Gate(req.Name, req.Args)
 	ev <- Event{
 		Kind:   KindToolStart,
 		Text:   req.Label,
@@ -293,8 +295,9 @@ func (c Config) execTool(ctx context.Context, call ai.ToolCall, ev chan<- Event)
 		Path:   req.Path,
 		Detail: req.Detail,
 		Args:   req.Args,
+		Gated:  gated,
 	}
-	reply, err := c.awaitReply(ctx, req)
+	reply, err := c.awaitReply(ctx, req, gated)
 	if err != nil {
 		return label, denialResult(call, denyReason(reply, err)), true
 	}
@@ -320,11 +323,10 @@ func (c Config) execTool(ctx context.Context, call ai.ToolCall, ev chan<- Event)
 	}, false
 }
 
-// awaitReply waits for a harness decision when Decider is set and Gate asks.
-// Nil Decider or a false/nil Gate skips the wait (ReplyRun → execute tool).
-// ReplyDeny / cancel reject.
-func (c Config) awaitReply(ctx context.Context, req Request) (Reply, error) {
-	if c.Decider == nil || c.Gate == nil || !c.Gate(req.Name, req.Args) {
+// awaitReply waits for a harness decision when gated is true.
+// Ungated calls skip the wait (ReplyRun → execute tool). ReplyDeny / cancel reject.
+func (c Config) awaitReply(ctx context.Context, req Request, gated bool) (Reply, error) {
+	if !gated {
 		return RunTool(), nil
 	}
 	r, err := c.Decider.Decide(ctx, req)

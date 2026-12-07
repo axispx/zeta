@@ -977,3 +977,200 @@ func TestWriteWithoutReasonIsRejected(t *testing.T) {
 		t.Fatal("the loop is waiting for a reply")
 	}
 }
+
+func shiftTabKey() tea.KeyPressMsg {
+	return tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+}
+
+func TestShiftTabTogglesAcceptEdits(t *testing.T) {
+	m := testModel()
+	m.term.width = 80
+	m.term.height = 24
+	m.term.ready = true
+	m.session.WS = workspace.Context{Abs: t.TempDir(), Cwd: "~/proj"}
+	m.session.Grants = &permission.Session{}
+
+	if m.session.Grants.AcceptEdits() {
+		t.Fatal("must default to ask-on-edit")
+	}
+	if strings.Contains(stripANSI(m.renderFooter()), footerAcceptEditsLabel) {
+		t.Fatal("footer must not show accept edits when off")
+	}
+
+	m.Update(shiftTabKey())
+	if !m.session.Grants.AcceptEdits() {
+		t.Fatal("shift+tab should enable accept-edits")
+	}
+	if !strings.Contains(stripANSI(m.renderFooter()), footerAcceptEditsLabel) {
+		t.Fatalf("footer should show accept edits: %q", stripANSI(m.renderFooter()))
+	}
+
+	// Toggling again turns it back off.
+	m.Update(shiftTabKey())
+	if m.session.Grants.AcceptEdits() {
+		t.Fatal("second shift+tab should disable accept-edits")
+	}
+	if strings.Contains(stripANSI(m.renderFooter()), footerAcceptEditsLabel) {
+		t.Fatal("footer should hide accept edits after toggle off")
+	}
+
+	// New session resets accept-edits back to off.
+	m.Update(shiftTabKey())
+	m.applySession(nil, nil, nil)
+	if m.session.Grants.AcceptEdits() {
+		t.Fatal("applySession must reset accept-edits to false")
+	}
+}
+
+func TestShiftTabApprovesOpenWorkspaceEditPrompt(t *testing.T) {
+	root := t.TempDir()
+	replies := make(chan harness.Reply, 1)
+	m := testModel()
+	m.session.WS = workspace.Context{Abs: root}
+	m.session.Grants = &permission.Session{}
+	m.turn.current = &turnSession{activeTool: -1, ch: make(chan harness.Event), reply: replies, cancel: func() {}}
+
+	// Open an in-workspace edit prompt.
+	_ = m.handleTurnToolStart(turnToolStartMsg{
+		name: tools.Edit, label: "edit a.go", path: "a.go",
+		args: json.RawMessage(`{"path":"a.go","reason":"fix bug"}`),
+	})
+	if m.panel.perm == nil {
+		t.Fatal("edit must prompt by default")
+	}
+
+	// Shift+Tab enables accept-edits and approves the open prompt.
+	m.Update(shiftTabKey())
+	if !m.session.Grants.AcceptEdits() {
+		t.Fatal("shift+tab should enable accept-edits")
+	}
+	if m.panel.perm != nil {
+		t.Fatal("open workspace edit prompt should close")
+	}
+	select {
+	case r := <-replies:
+		if r.Kind != harness.ReplyRun {
+			t.Fatalf("reply = %+v, want ReplyRun", r)
+		}
+	default:
+		t.Fatal("expected ReplyRun for approved prompt")
+	}
+
+	// Subsequent in-workspace edits skip the prompt.
+	_ = m.handleTurnToolStart(turnToolStartMsg{
+		name: tools.Write, label: "write b.go", path: "b.go",
+		args: json.RawMessage(`{"path":"b.go","reason":"add helper"}`),
+	})
+	if m.panel.perm != nil {
+		t.Fatal("in-workspace write should not prompt in accept-edits mode")
+	}
+
+	// Outside-workspace and .env edits still prompt even in accept-edits mode.
+	_ = m.handleTurnToolStart(turnToolStartMsg{
+		name: tools.Edit, label: "edit ../out.go", path: "../out.go",
+		args: json.RawMessage(`{"path":"../out.go","reason":"outside"}`),
+	})
+	if m.panel.perm == nil {
+		t.Fatal("outside-workspace edit must still prompt")
+	}
+	m.decidePermission(permission.Deny, "")
+	<-replies
+
+	_ = m.handleTurnToolStart(turnToolStartMsg{
+		name: tools.Write, label: "write .env", path: ".env",
+		args: json.RawMessage(`{"path":".env","reason":"secret"}`),
+	})
+	if m.panel.perm == nil {
+		t.Fatal(".env write must still prompt")
+	}
+}
+
+func TestShiftTabIgnoresNonWorkspaceEditPrompts(t *testing.T) {
+	root := t.TempDir()
+	for _, tc := range []struct {
+		name string
+		msg  turnToolStartMsg
+	}{
+		{
+			name: "bash",
+			msg:  turnToolStartMsg{name: tools.Bash, label: "bash rm -rf x", args: bashArgs("rm -rf x")},
+		},
+		{
+			name: "outside-edit",
+			msg:  turnToolStartMsg{name: tools.Edit, label: "edit ../out.go", path: "../out.go", args: json.RawMessage(`{"path":"../out.go","reason":"x"}`)},
+		},
+		{
+			name: "dotenv-write",
+			msg:  turnToolStartMsg{name: tools.Write, label: "write .env", path: ".env", args: json.RawMessage(`{"path":".env","reason":"x"}`)},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			replies := make(chan harness.Reply, 1)
+			m := testModel()
+			m.session.WS = workspace.Context{Abs: root}
+			m.session.Grants = &permission.Session{}
+			m.turn.current = &turnSession{activeTool: -1, ch: make(chan harness.Event), reply: replies, cancel: func() {}}
+
+			_ = m.handleTurnToolStart(tc.msg)
+			if m.panel.perm == nil {
+				t.Fatal("expected prompt")
+			}
+			m.Update(shiftTabKey())
+			if m.panel.perm == nil {
+				t.Fatal("shift+tab must not approve non-workspace-edit prompt")
+			}
+			if m.session.Grants.AcceptEdits() {
+				t.Fatal("shift+tab on non-workspace-edit prompt must not silently flip accept-edits")
+			}
+			select {
+			case r := <-replies:
+				t.Fatalf("unexpected reply: %+v", r)
+			default:
+			}
+		})
+	}
+}
+
+func TestMidTurnAcceptEditsRaceGuards(t *testing.T) {
+	root := t.TempDir()
+	editArgs := json.RawMessage(`{"path":"a.go","reason":"fix"}`)
+
+	// Case 1: loop ran ungated (accept-edits was on), then user toggled off
+	// before KindToolStart reached the UI. UI must not open a prompt or reply.
+	replies := make(chan harness.Reply, 1)
+	m := testModel()
+	m.session.WS = workspace.Context{Abs: root}
+	m.session.Grants = &permission.Session{} // off now
+	m.turn.current = &turnSession{activeTool: -1, ch: make(chan harness.Event), reply: replies, cancel: func() {}}
+	_ = m.handleTurnToolStart(turnToolStartMsg{
+		name: tools.Edit, label: "edit a.go", path: "a.go", args: editArgs,
+		fromLoop: true, gated: false,
+	})
+	if m.panel.perm != nil {
+		t.Fatal("ungated loop event must not open a prompt")
+	}
+	select {
+	case r := <-replies:
+		t.Fatalf("ungated loop event must not send a reply: %+v", r)
+	default:
+	}
+
+	// Case 2: loop gated the call (accept-edits was off), then user toggled on
+	// before KindToolStart reached the UI. UI must unblock the loop immediately.
+	m.session.Grants.SetAcceptEdits(true)
+	_ = m.handleTurnToolStart(turnToolStartMsg{
+		name: tools.Edit, label: "edit a.go", path: "a.go", args: editArgs,
+		fromLoop: true, gated: true,
+	})
+	if m.panel.perm != nil {
+		t.Fatal("now-allowed edit must not open a prompt")
+	}
+	select {
+	case r := <-replies:
+		if r.Kind != harness.ReplyRun {
+			t.Fatalf("reply = %+v, want ReplyRun", r)
+		}
+	default:
+		t.Fatal("loop is waiting for a reply and must be unblocked")
+	}
+}

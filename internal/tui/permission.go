@@ -188,6 +188,14 @@ func (m *Model) sendReply(r harness.Reply) {
 	}
 }
 
+// toggleAcceptEdits flips session-scoped accept-edits mode on or off.
+func (m *Model) toggleAcceptEdits() {
+	if m.session.Grants == nil {
+		m.session.Grants = &permission.Session{}
+	}
+	m.session.Grants.ToggleAcceptEdits()
+}
+
 // decidePermission applies the user's choice to the session and answers the
 // harness. The grant/persist/reply logic is harness.Session.DecidePermission; reason
 // is an optional deny explanation the model sees on the rejected tool result.
@@ -247,6 +255,18 @@ func (m *Model) handlePermissionKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			return nil, false
 		}
 		m.submitReason()
+		return nil, true
+	}
+	// Shift+Tab on an in-workspace edit/write prompt switches into accept-edits
+	// mode and approves the call, so the user does not have to approve once and
+	// race the next edit to toggle it. Outside-workspace and dotenv edits stay
+	// gated.
+	if key == "shift+tab" && !p.typing && !m.session.Grants.AcceptEdits() && permission.IsWorkspaceEdit(p.appr.Call) {
+		if m.session.Grants == nil {
+			m.session.Grants = &permission.Session{}
+		}
+		m.session.Grants.SetAcceptEdits(true)
+		m.decidePermission(permission.AllowOnce, "")
 		return nil, true
 	}
 	// An ↑/↓ press hands the keys back to the list so it still moves while a

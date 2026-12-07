@@ -100,7 +100,7 @@ func (m *Model) renderFooter() string {
 
 	return lipgloss.NewStyle().
 		Margin(0, styles.InputMarginH).
-		Render(inputFooter(footerW, m.session.WS, m.session.Cfg, m.session.ContextTokens))
+		Render(inputFooter(footerW, m.session.WS, m.session.Cfg, m.session.ContextTokens, m.session.Grants.AcceptEdits()))
 }
 
 // stackMainChrome places the main surface (transcript [+ gap] [+ pinned overlay]),
