@@ -38,10 +38,11 @@ func RecordFromAPI(m ai.Message) session.Record {
 }
 
 // ToolRecord is RecordFromAPI plus the tool-row fields the transcript needs.
-func ToolRecord(m ai.Message, label, name string, denied bool) session.Record {
+func ToolRecord(m ai.Message, label, name, intent string, denied bool) session.Record {
 	rec := RecordFromAPI(m)
 	rec.Label = label
 	rec.Tool = name
+	rec.Intent = intent
 	rec.Denied = denied
 	return rec
 }

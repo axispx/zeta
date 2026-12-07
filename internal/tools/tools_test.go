@@ -793,6 +793,42 @@ func TestEditWriteRequireReason(t *testing.T) {
 	}
 }
 
+func TestBashRequiresDescription(t *testing.T) {
+	params := (bashTool{}).Parameters()
+	props, _ := params["properties"].(map[string]any)
+	if _, ok := props["description"]; !ok {
+		t.Fatal("bash: no description property")
+	}
+	required, _ := params["required"].([]string)
+	found := false
+	for _, r := range required {
+		found = found || r == "description"
+	}
+	if !found {
+		t.Fatalf("bash: description not required: %v", required)
+	}
+}
+
+func TestArgIntent(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{Bash, `{"command":"go test ./...","description":"  Run\n\tunit   tests  "}`, "Run unit tests"},
+		{Bash, `{"command":"ls","reason":"ignored on bash"}`, ""},
+		{Edit, `{"path":"a.go","reason":"Fix nil deref\nin handler"}`, "Fix nil deref in handler"},
+		{Write, `{"path":"a.go","reason":"Create config"}`, "Create config"},
+		{Read, `{"path":"/etc/hosts","reason":"Check local host aliases"}`, "Check local host aliases"},
+		{Grep, `{"pattern":"foo","description":"ignored","reason":"ignored"}`, ""},
+	}
+	for _, tc := range cases {
+		if got := ArgIntent(tc.name, json.RawMessage(tc.raw)); got != tc.want {
+			t.Errorf("ArgIntent(%q, %s) = %q, want %q", tc.name, tc.raw, got, tc.want)
+		}
+	}
+}
+
 func TestReadImage(t *testing.T) {
 	root := t.TempDir()
 	var buf bytes.Buffer

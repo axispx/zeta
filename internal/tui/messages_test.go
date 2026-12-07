@@ -192,6 +192,34 @@ func TestRenderEditCallShowsPath(t *testing.T) {
 	}
 }
 
+func TestRenderEditCallWithIntent(t *testing.T) {
+	raw := renderEditCall(Message{
+		Role:   RoleTool,
+		Text:   "edit internal/tui/tool_render.go",
+		Tool:   tools.Edit,
+		Intent: "Show tool intent in transcript rows",
+		Status: ToolOK,
+		Out:    "--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n",
+	}, 0, styles.Chrome{})
+	if !strings.HasPrefix(raw, styles.ToolIntent.Render("Show tool intent in transcript rows")+"\n") {
+		t.Fatalf("intent line should use ToolIntent flush above header: %q", raw)
+	}
+	out := stripANSI(raw)
+	lines := strings.Split(out, "\n")
+	if len(lines) < 3 {
+		t.Fatalf("unexpected edit render: %q", out)
+	}
+	if lines[0] != "Show tool intent in transcript rows" {
+		t.Fatalf("intent line = %q", lines[0])
+	}
+	if lines[1] != "Edited  internal/tui/tool_render.go  +1  -1" {
+		t.Fatalf("header = %q", lines[1])
+	}
+	if !strings.Contains(out, "- old") || !strings.Contains(out, "+ new") {
+		t.Fatalf("missing diff: %q", out)
+	}
+}
+
 func TestCountDiffLines(t *testing.T) {
 	adds, dels, _ := formatUnifiedDiff("--- a\n+++ b\n@@ -1 +1,2 @@\n-old\n+new\n+extra\n", "", 0, styles.Chrome{})
 	if adds != 2 || dels != 1 {
@@ -215,6 +243,44 @@ func TestRenderShellCallFullCommand(t *testing.T) {
 	})
 	if !strings.HasPrefix(out, "$ "+cmd) {
 		t.Fatalf("want full command: %q", out)
+	}
+}
+
+func TestRenderShellCallWithIntent(t *testing.T) {
+	raw := renderShellCall(Message{
+		Role:   RoleTool,
+		Text:   "bash go test ./internal/tools",
+		Tool:   tools.Bash,
+		Intent: "Run tool unit tests",
+		Out:    "ok  github.com/axispx/zeta/internal/tools\nexit: 0",
+	})
+	if !strings.HasPrefix(raw, styles.ToolIntent.Render("Run tool unit tests")+"\n$ go test ./internal/tools") {
+		t.Fatalf("shell intent should use ToolIntent flush above command: %q", raw)
+	}
+	out := stripANSI(raw)
+	want := "Run tool unit tests\n$ go test ./internal/tools\nok  github.com/axispx/zeta/internal/tools"
+	if out != want {
+		t.Fatalf("got %q, want %q", out, want)
+	}
+
+	denied := stripANSI(renderShellCall(Message{
+		Role:   RoleTool,
+		Text:   "bash git push",
+		Tool:   tools.Bash,
+		Intent: "Push branch to origin",
+		Status: ToolDenied,
+		Out:    "should hide",
+	}))
+	if denied != "Push branch to origin\n$ git push  denied" {
+		t.Fatalf("denied = %q", denied)
+	}
+
+	run := stripANSI(renderShellRun([]Message{
+		{Role: RoleTool, Text: "bash go test ./...", Tool: tools.Bash, Intent: "Run unit tests"},
+		{Role: RoleTool, Text: "bash make build", Tool: tools.Bash, Intent: "Build zeta binary"},
+	}))
+	if !strings.Contains(run, "$ go test ./...\n\nBuild zeta binary\n$ make build") {
+		t.Fatalf("described shell calls should separate with a blank line: %q", run)
 	}
 }
 

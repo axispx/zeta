@@ -99,8 +99,8 @@ type permissionPrompt struct {
 	list   optionList
 	// reason is the freeform deny text typed on the last row.
 	reason string
-	// intent is why the model made the call (an outside read, an edit or a
-	// write), as it stated it.
+	// intent is what/why the model stated for the call (bash description, or
+	// reason on an edit, write, or gated read).
 	intent string
 	// typing is true while the freeform row owns key input.
 	typing bool
@@ -173,7 +173,7 @@ func (p *permissionPrompt) setApproval(a harness.Approval) {
 // policy: it decides which part of a chain a remembered rule would cover.
 func (p *permissionPrompt) setArgs(plan policy.Policy, args json.RawMessage, root string) {
 	p.command = tools.ArgCommand(args)
-	p.intent = tools.ArgReason(args)
+	p.intent = tools.ArgIntent(p.name, args)
 	p.setApproval(harness.ApprovalFor(plan, root, p.name, args))
 }
 
@@ -401,8 +401,8 @@ func (m *Model) renderPermissionTitle(contentW int, ink styles.OverlayInk) strin
 		return body
 	}
 	body += "\n\n" + padPanel(ink.Gap.Width(inner).Render(payload), panelGutter)
-	if p.intent != "" && (p.appr.Call.Outside || p.name == tools.Edit || p.name == tools.Write) {
-		// The model's stated reason for an edit, a write or an outside read:
+	if p.intent != "" && (p.appr.Call.Outside || p.appr.Env || p.name == tools.Edit || p.name == tools.Write || p.name == tools.Bash) {
+		// The model's stated description or reason for the call:
 		// context for the decision, dimmed like the review note.
 		body += "\n" + padPanel(ink.Hint.Italic(false).Width(inner).Render(p.intent), panelGutter)
 	}

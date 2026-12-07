@@ -130,7 +130,11 @@ func renderShellRun(msgs []Message) string {
 	var b strings.Builder
 	for i, m := range msgs {
 		if i > 0 {
-			b.WriteByte('\n')
+			if m.Intent != "" || msgs[i-1].Intent != "" {
+				b.WriteString("\n\n")
+			} else {
+				b.WriteByte('\n')
+			}
 		}
 		b.WriteString(renderShellCall(m))
 	}
@@ -284,6 +288,9 @@ func renderEditCall(m Message, width int, chrome styles.Chrome) string {
 		h.WriteString(styles.DiffDel.Render("-" + strconv.Itoa(dels)))
 	}
 	header := widthBody(h.String(), width)
+	if m.Intent != "" {
+		header = widthBody(styles.ToolIntent.Render(m.Intent), width) + "\n" + header
+	}
 	if colored == "" {
 		return header
 	}
@@ -314,8 +321,9 @@ func editLabel(text string, done bool) (verb, name string) {
 	}
 }
 
-// renderShellCall formats a shell Summary as "$ cmd" plus the last few output lines.
-// Successful exit status is omitted from the UI; errors/timeouts are kept.
+// renderShellCall formats a shell Summary as an optional dim description line,
+// "$ cmd", plus the last few output lines. Successful exit status is omitted
+// from the UI; errors/timeouts are kept.
 func renderShellCall(m Message) string {
 	cmd := strings.TrimSpace(strings.TrimPrefix(m.Text, m.Tool))
 	line := "$"
@@ -323,14 +331,22 @@ func renderShellCall(m Message) string {
 		line = "$ " + cmd
 	}
 	if m.Status == ToolDenied {
-		return line + "  " + styles.SystemMsg.Render("denied")
-	}
-	tail := lastNonEmptyLines(stripOKExit(m.Out), maxBashOutLines)
-	if tail == "" {
+		line += "  " + styles.SystemMsg.Render("denied")
+		if m.Intent != "" {
+			return styles.ToolIntent.Render(m.Intent) + "\n" + line
+		}
 		return line
 	}
 	var b strings.Builder
+	if m.Intent != "" {
+		b.WriteString(styles.ToolIntent.Render(m.Intent))
+		b.WriteByte('\n')
+	}
 	b.WriteString(line)
+	tail := lastNonEmptyLines(stripOKExit(m.Out), maxBashOutLines)
+	if tail == "" {
+		return b.String()
+	}
 	for _, l := range strings.Split(tail, "\n") {
 		b.WriteByte('\n')
 		b.WriteString(styles.ToolMsg.Render(l))

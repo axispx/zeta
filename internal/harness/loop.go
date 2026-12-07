@@ -62,6 +62,7 @@ type Event struct {
 	Err    error
 	Path   string          // KindToolStart: workspace path when relevant
 	Detail string          // KindToolStart: side-effect preview (diff); empty when unused
+	Intent string          // KindToolStart / KindTool: model's description or reason for the call
 	Args   json.RawMessage // KindToolStart: raw tool arguments
 	Gated  bool            // KindToolStart: loop evaluated Gate=true and is awaiting Decider
 	Denied bool            // KindTool: rejected by harness deny or cancel
@@ -194,9 +195,9 @@ func (c Config) run(ctx context.Context, history []ai.Message, out chan<- Event)
 				out <- Event{Kind: KindDone}
 				return
 			}
-			label, result, denied := c.execTool(ctx, call, out)
+			label, intent, result, denied := c.execTool(ctx, call, out)
 			history = append(history, result)
-			out <- Event{Kind: KindTool, Text: label, Name: call.Name, Message: result, Denied: denied}
+			out <- Event{Kind: KindTool, Text: label, Name: call.Name, Intent: intent, Message: result, Denied: denied}
 		}
 		history, _ = c.takeSteers(ctx, history, out)
 	}
@@ -276,9 +277,10 @@ func (c Config) streamOnce(ctx context.Context, history []ai.Message, defs []ai.
 	return asst, usage, plan, true
 }
 
-func (c Config) execTool(ctx context.Context, call ai.ToolCall, ev chan<- Event) (label string, result ai.Message, denied bool) {
+func (c Config) execTool(ctx context.Context, call ai.ToolCall, ev chan<- Event) (label, intent string, result ai.Message, denied bool) {
 	args := json.RawMessage(call.Arguments)
 	label = toolLabel(c.Tools, c.Root, call.Name, args)
+	intent = tools.ArgIntent(call.Name, args)
 
 	req := Request{
 		Name:   call.Name,
@@ -294,12 +296,13 @@ func (c Config) execTool(ctx context.Context, call ai.ToolCall, ev chan<- Event)
 		Name:   req.Name,
 		Path:   req.Path,
 		Detail: req.Detail,
+		Intent: intent,
 		Args:   req.Args,
 		Gated:  gated,
 	}
 	reply, err := c.awaitReply(ctx, req, gated)
 	if err != nil {
-		return label, denialResult(call, denyReason(reply, err)), true
+		return label, intent, denialResult(call, denyReason(reply, err)), true
 	}
 
 	var res tools.Result
@@ -315,7 +318,7 @@ func (c Config) execTool(ctx context.Context, call ai.ToolCall, ev chan<- Event)
 			res = tools.RunResult(ctx, c.Tools, c.Root, call.Name, args)
 		}
 	}
-	return label, ai.Message{
+	return label, intent, ai.Message{
 		Role:       ai.RoleTool,
 		Text:       res.Text,
 		Images:     res.Images,

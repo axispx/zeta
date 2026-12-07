@@ -45,6 +45,7 @@ type Record struct {
 	ToolCalls  []ToolCall  `json:"tool_calls,omitempty"`
 	Label      string      `json:"label,omitempty"`  // UI label for tool rows
 	Tool       string      `json:"tool,omitempty"`   // tool name for RoleTool
+	Intent     string      `json:"intent,omitempty"` // model's description/reason for tool rows
 	Denied     bool        `json:"denied,omitempty"` // tool call rejected by policy/user
 	Tail       int         `json:"tail,omitempty"`   // RoleCompact: API messages retained after checkpoint
 	// Native is a RoleCompact provider checkpoint (opaque), and NativeModel the

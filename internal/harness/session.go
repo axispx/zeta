@@ -163,9 +163,9 @@ func (s *Session) CommitAssistant(m ai.Message, usage ai.Usage, plan *codex.Plan
 // CommitTool records a finished tool call: the result joins the API history and
 // the durable record carries the row fields the transcript needs. Returns the
 // persist error, if any.
-func (s *Session) CommitTool(m ai.Message, label, name string, denied bool) error {
+func (s *Session) CommitTool(m ai.Message, label, name, intent string, denied bool) error {
 	s.History = append(s.History, m)
-	return s.Persist(ToolRecord(m, label, name, denied))
+	return s.Persist(ToolRecord(m, label, name, intent, denied))
 }
 
 // PolicyDenyReason is the reason recorded when a policy rule rejects a call.

@@ -12,6 +12,7 @@ Each prompt names the question, then the thing being asked about — the shell c
    Would you like to run the following command?
 
    $ cd src && go test ./...
+   Run the unit test suite
 
  → 1. Yes, proceed
    2. Yes, and don't ask again for commands that start with `go test ./...`
@@ -21,7 +22,7 @@ Each prompt names the question, then the thing being asked about — the shell c
    Press enter to confirm or esc to cancel
 ```
 
-Rows read as answers, and a row that remembers something names the exact rule it writes, so nothing about a grant has to be inferred from the verb. The choices per tool:
+Shell calls also carry a short **description** of what the command does, shown under `$ …` in both the transcript and the prompt (never sent to [auto review](#auto-review), which judges the raw command text alone). Rows read as answers, and a row that remembers something names the exact rule it writes, so nothing about a grant has to be inferred from the verb. The choices per tool:
 
 | Action                   | Choices                                                        |
 | ------------------------ | -------------------------------------------------------------- |

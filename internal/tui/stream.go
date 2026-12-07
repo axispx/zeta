@@ -121,6 +121,7 @@ type turnToolStartMsg struct {
 	name     string
 	path     string
 	detail   string
+	intent   string
 	args     json.RawMessage // raw tool args (interactive tools)
 	fromLoop bool            // true for harness.Run events where gated is authoritative
 	gated    bool            // loop evaluated Gate=true and is awaiting a Reply
@@ -138,6 +139,7 @@ type turnToolMsg struct {
 	id      int
 	label   string
 	name    string
+	intent  string
 	message ai.Message
 	denied  bool
 }
@@ -249,6 +251,7 @@ func turnEventMsg(id int, evt harness.Event) tea.Msg {
 			name:     evt.Name,
 			path:     evt.Path,
 			detail:   evt.Detail,
+			intent:   evt.Intent,
 			args:     evt.Args,
 			fromLoop: true,
 			gated:    evt.Gated,
@@ -256,7 +259,7 @@ func turnEventMsg(id int, evt harness.Event) tea.Msg {
 	case harness.KindToolOut:
 		return turnToolOutMsg{id: id, text: evt.Text, name: evt.Name}
 	case harness.KindTool:
-		return turnToolMsg{id: id, label: evt.Text, name: evt.Name, message: evt.Message, denied: evt.Denied}
+		return turnToolMsg{id: id, label: evt.Text, name: evt.Name, intent: evt.Intent, message: evt.Message, denied: evt.Denied}
 	case harness.KindSteer:
 		return turnSteerMsg{id: id, message: evt.Message}
 	case harness.KindCompact:

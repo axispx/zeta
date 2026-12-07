@@ -57,6 +57,11 @@ var (
 		Foreground(Dim).
 		Faint(true)
 
+	// ToolIntent styles a tool's description/reason line above "$ cmd" or "Edited …"
+	// (dim, full weight: distinct from assistant prose and lighter than bold headers).
+	ToolIntent = lipgloss.NewStyle().
+			Foreground(Dim)
+
 	// ThinkingMsg is the live reasoning tail (dim, ephemeral).
 	ThinkingMsg = ToolMsg.Italic(true)
 

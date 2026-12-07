@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -9,6 +10,8 @@ import (
 	"github.com/axispx/zeta/internal/classifier"
 	"github.com/axispx/zeta/internal/harness"
 	"github.com/axispx/zeta/internal/image"
+	"github.com/axispx/zeta/internal/permission"
+	"github.com/axispx/zeta/internal/tools"
 )
 
 // This file owns the agent turn: starting one (submit / beginTurn) and routing
@@ -161,7 +164,15 @@ func (m *Model) handleTurnToolStart(msg turnToolStartMsg) tea.Cmd {
 	if label == "" {
 		label = msg.name
 	}
-	m.transcript.messages = append(m.transcript.messages, newToolMessage(label, msg.name))
+	row := newToolMessage(label, msg.name)
+	intent := msg.intent
+	if intent == "" {
+		intent = tools.ArgIntent(msg.name, msg.args)
+	}
+	if m.showRowIntent(msg.name, msg.args) {
+		row.Intent = intent
+	}
+	m.transcript.messages = append(m.transcript.messages, row)
 	m.turn.current.activeTool = len(m.transcript.messages) - 1
 	if detail := strings.TrimSpace(msg.detail); detail != "" {
 		m.transcript.messages[m.turn.current.activeTool].Out = detail
@@ -201,6 +212,17 @@ func (m *Model) handleTurnToolStart(msg turnToolStartMsg) tea.Cmd {
 		m.openPermission(label, msg, "")
 	}
 	return waitTurn(m.turn.current)
+}
+
+// showRowIntent reports whether a tool row displays its intent in the
+// transcript. Shell calls always show their description; edit/write reasons
+// appear in the transcript only when accept-edits mode covers the call
+// (otherwise the approval prompt shows them).
+func (m *Model) showRowIntent(name string, args json.RawMessage) bool {
+	if name != tools.Edit && name != tools.Write {
+		return true
+	}
+	return m.session.Grants.EditGranted(permission.CallFor(m.session.Rules.Policy(), m.session.WS.Abs, name, args))
 }
 
 // openPermission shows the approval prompt for a gated tool start. review is
@@ -271,7 +293,9 @@ func (m *Model) handleTurnTool(msg turnToolMsg) tea.Cmd {
 	if m.turn.current == nil {
 		return nil
 	}
+	var intent string
 	if i := m.turn.current.activeTool; i >= 0 && i < len(m.transcript.messages) && m.transcript.messages[i].Tool == msg.name {
+		intent = m.transcript.messages[i].Intent
 		if msg.denied {
 			m.transcript.messages[i].Status = ToolDenied
 		} else {
@@ -280,9 +304,11 @@ func (m *Model) handleTurnTool(msg turnToolMsg) tea.Cmd {
 				m.transcript.messages[i].Out = msg.message.Text
 			}
 		}
+	} else if msg.name != tools.Edit && msg.name != tools.Write {
+		intent = msg.intent
 	}
 	m.turn.current.activeTool = -1
-	m.reportSaveErr(m.session.CommitTool(msg.message, msg.label, msg.name, msg.denied))
+	m.reportSaveErr(m.session.CommitTool(msg.message, msg.label, msg.name, intent, msg.denied))
 	m.refreshTranscript()
 	return tea.Batch(waitTurn(m.turn.current), m.refreshChangesAfter(msg.name))
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/axispx/zeta/internal/harness"
 	"github.com/axispx/zeta/internal/permission"
 	"github.com/axispx/zeta/internal/policy"
+	"github.com/axispx/zeta/internal/session"
 	"github.com/axispx/zeta/internal/styles"
 	"github.com/axispx/zeta/internal/tools"
 	"github.com/axispx/zeta/internal/workspace"
@@ -951,6 +952,98 @@ func TestEditPromptShowsReason(t *testing.T) {
 	view := m.renderPermission(80)
 	if !strings.Contains(view, "stop leaking the file handle") {
 		t.Fatalf("prompt must show the reason: %s", view)
+	}
+	// Normal mode: the approval prompt already shows the reason, so the
+	// transcript row stays quiet.
+	if got := m.transcript.messages[len(m.transcript.messages)-1].Intent; got != "" {
+		t.Fatalf("edit row must not duplicate reason outside accept-edits mode: %q", got)
+	}
+}
+
+// In accept-edits mode, in-workspace edits skip the prompt so their reason
+// appears on the transcript row instead; outside-workspace and dotenv edits
+// still prompt and leave the row quiet.
+func TestEditTranscriptIntentOnlyInAcceptEdits(t *testing.T) {
+	root := t.TempDir()
+	replies := make(chan harness.Reply, 2)
+	m := testModel()
+	m.session.WS = workspace.Context{Abs: root}
+	m.session.Grants = &permission.Session{}
+	m.session.Grants.SetAcceptEdits(true)
+	m.turn.current = &turnSession{activeTool: -1, ch: make(chan harness.Event), reply: replies, cancel: func() {}}
+
+	_ = m.handleTurnToolStart(turnToolStartMsg{
+		name: tools.Edit, label: "edit a.go", path: "a.go", intent: "fix nil check",
+		args: json.RawMessage(`{"path":"a.go","reason":"fix nil check"}`),
+	})
+	if m.panel.perm != nil {
+		t.Fatal("in-workspace edit should not prompt in accept-edits mode")
+	}
+	if got := m.transcript.messages[0].Intent; got != "fix nil check" {
+		t.Fatalf("in-workspace edit row intent = %q, want %q", got, "fix nil check")
+	}
+
+	_ = m.handleTurnToolStart(turnToolStartMsg{
+		name: tools.Write, label: "write ../out.go", path: "../out.go", intent: "outside write",
+		args: json.RawMessage(`{"path":"../out.go","reason":"outside write"}`),
+	})
+	if m.panel.perm == nil {
+		t.Fatal("outside-workspace write must still prompt")
+	}
+	if got := m.transcript.messages[1].Intent; got != "" {
+		t.Fatalf("prompted outside write row intent = %q, want empty", got)
+	}
+	m.decidePermission(permission.Deny, "")
+	<-replies
+
+	_ = m.handleTurnToolStart(turnToolStartMsg{
+		name: tools.Write, label: "write .env", path: ".env", intent: "update secret",
+		args: json.RawMessage(`{"path":".env","reason":"update secret"}`),
+	})
+	if m.panel.perm == nil {
+		t.Fatal("dotenv write must still prompt")
+	}
+	if got := m.transcript.messages[2].Intent; got != "" {
+		t.Fatalf("prompted dotenv write row intent = %q, want empty", got)
+	}
+}
+
+// The prompt for a shell command shows the model's description under "$ cmd",
+// alongside any auto-review note when one ran.
+func TestBashPromptShowsDescription(t *testing.T) {
+	replies := make(chan harness.Reply, 1)
+	m := testModel()
+	m.session.WS = workspace.Context{Abs: t.TempDir()}
+	m.turn.current = &turnSession{activeTool: -1, ch: make(chan harness.Event), reply: replies, cancel: func() {}}
+	msg := turnToolStartMsg{
+		name:  tools.Bash,
+		label: "bash git push origin main",
+		args:  json.RawMessage(`{"command":"git push origin main","description":"Push commits to origin"}`),
+	}
+	m.openPermission(msg.label, msg, "Auto review: pushes commits remotely")
+	view := stripANSI(m.renderPermission(80))
+	cmdIdx := strings.Index(view, "$ git push origin main")
+	descIdx := strings.Index(view, "Push commits to origin")
+	revIdx := strings.Index(view, "Auto review: pushes commits remotely")
+	if cmdIdx < 0 || descIdx < 0 || revIdx < 0 {
+		t.Fatalf("missing command, description, or review:\n%s", view)
+	}
+	if !(cmdIdx < descIdx && descIdx < revIdx) {
+		t.Fatalf("expected command < description < review order:\n%s", view)
+	}
+}
+
+// Resuming a session restores the saved tool intent on transcript rows.
+func TestLoadSessionRestoresToolIntent(t *testing.T) {
+	ui, _ := loadSession([]session.Record{
+		{Role: session.RoleTool, Tool: tools.Bash, Label: "bash go test ./...", Intent: "Run unit tests", Text: "ok\nexit: 0"},
+		{Role: session.RoleTool, Tool: tools.Edit, Label: "edit a.go", Intent: "Fix nil check", Text: "--- a.go\n+++ a.go\n@@ -1 +1 @@\n-a\n+b\n"},
+	}, "")
+	if len(ui) != 2 {
+		t.Fatalf("len(ui)=%d", len(ui))
+	}
+	if ui[0].Intent != "Run unit tests" || ui[1].Intent != "Fix nil check" {
+		t.Fatalf("intents = %q, %q", ui[0].Intent, ui[1].Intent)
 	}
 }
 

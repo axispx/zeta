@@ -288,7 +288,7 @@ func TestCommitToolAppendsHistoryAndPersistsRow(t *testing.T) {
 	}
 	s := &Session{Log: log}
 	msg := ai.Message{Role: ai.RoleTool, Text: "ok", ToolCallID: "c1"}
-	if err := s.CommitTool(msg, "bash ls", tools.Bash, true); err != nil {
+	if err := s.CommitTool(msg, "bash ls", tools.Bash, "List workspace files", true); err != nil {
 		t.Fatal(err)
 	}
 	if len(s.History) != 1 || s.History[0].ToolCallID != "c1" {
@@ -301,7 +301,7 @@ func TestCommitToolAppendsHistoryAndPersistsRow(t *testing.T) {
 	if len(recs) != 1 || recs[0].Role != session.RoleTool || recs[0].ToolCallID != "c1" {
 		t.Fatalf("recs=%+v", recs)
 	}
-	if recs[0].Label != "bash ls" || recs[0].Tool != tools.Bash || !recs[0].Denied {
+	if recs[0].Label != "bash ls" || recs[0].Tool != tools.Bash || recs[0].Intent != "List workspace files" || !recs[0].Denied {
 		t.Fatalf("row fields=%+v", recs[0])
 	}
 }

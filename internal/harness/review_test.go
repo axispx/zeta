@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/axispx/zeta/internal/ai"
@@ -132,5 +133,22 @@ func TestReviewRequestContextAndCD(t *testing.T) {
 	wantUser := "can you drive rex?\nrun another command in that pane"
 	if req.UserRequest != wantUser {
 		t.Errorf("user_request = %q, want %q", req.UserRequest, wantUser)
+	}
+}
+
+// The model's description is human-facing UI context only; it must never be
+// forwarded to the auto-review classifier, which judges the raw command text.
+func TestReviewRequestOmitsBashDescription(t *testing.T) {
+	s := reviewSession()
+	args, _ := json.Marshal(map[string]string{
+		"command":     "make build",
+		"description": "Harmless read-only check",
+	})
+	req, ok := s.ReviewRequest(tools.Bash, args)
+	if !ok {
+		t.Fatal("expected review request")
+	}
+	if facts := req.Facts(); strings.Contains(facts, "Harmless read-only check") {
+		t.Fatalf("classifier facts must not include model description:\n%s", facts)
 	}
 }

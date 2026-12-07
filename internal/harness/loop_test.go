@@ -41,7 +41,7 @@ func TestGateReceivesArgs(t *testing.T) {
 	}
 	ev := make(chan Event, 4)
 	go replyStart(t, ev, replies, false)
-	_, _, _ = c.execTool(t.Context(), ai.ToolCall{
+	_, _, _, _ = c.execTool(t.Context(), ai.ToolCall{
 		ID: "c1", Name: tools.Bash, Arguments: `{"command":"echo hi"}`,
 	}, ev)
 	if gotName != tools.Bash || !json.Valid(gotArgs) || tools.ArgCommand(gotArgs) != "echo hi" {
@@ -57,7 +57,7 @@ func TestExecToolPolicyDenyReason(t *testing.T) {
 		_ = recvStart(t, ev)
 		replies <- DenyToolReason("denied by permission policy")
 	}()
-	_, result, denied := c.execTool(t.Context(), ai.ToolCall{
+	_, _, result, denied := c.execTool(t.Context(), ai.ToolCall{
 		ID: "c1", Name: tools.Bash, Arguments: `{"command":"echo hi"}`,
 	}, ev)
 	if !denied || result.Text != "rejected: denied by permission policy" {
@@ -71,7 +71,7 @@ func TestExecToolGateDeny(t *testing.T) {
 	ev := make(chan Event, 4)
 	go replyStart(t, ev, replies, false)
 
-	_, result, denied := c.execTool(t.Context(), ai.ToolCall{
+	_, _, result, denied := c.execTool(t.Context(), ai.ToolCall{
 		ID: "c1", Name: tools.Bash, Arguments: `{"command":"echo hi"}`,
 	}, ev)
 	if !denied || result.Text != "rejected: the user denied this call" {
@@ -90,12 +90,12 @@ func TestExecToolGatePathDetail(t *testing.T) {
 		replies <- DenyTool()
 	}()
 
-	_, _, _ = c.execTool(t.Context(), ai.ToolCall{
-		ID: "c1", Name: tools.Write, Arguments: `{"path":"a.txt","content":"x"}`,
+	_, intent, _, _ := c.execTool(t.Context(), ai.ToolCall{
+		ID: "c1", Name: tools.Write, Arguments: `{"path":"a.txt","content":"x","reason":"seed fixture"}`,
 	}, ev)
 	start := <-got
-	if start.Path != "a.txt" || start.Name != "write" || start.Detail == "" {
-		t.Fatalf("start=%+v", start)
+	if start.Path != "a.txt" || start.Name != "write" || start.Detail == "" || start.Intent != "seed fixture" || intent != "seed fixture" {
+		t.Fatalf("start=%+v intent=%q", start, intent)
 	}
 }
 
@@ -104,11 +104,11 @@ func TestExecToolGateAllow(t *testing.T) {
 	c := Config{Tools: tools.Build(), Root: t.TempDir(), Decider: chanDecider(replies), Gate: alwaysGate}
 	ev := make(chan Event, 8)
 	go replyStart(t, ev, replies, true)
-	_, result, denied := c.execTool(t.Context(), ai.ToolCall{
-		ID: "c1", Name: tools.Bash, Arguments: `{"command":"echo first"}`,
+	_, intent, result, denied := c.execTool(t.Context(), ai.ToolCall{
+		ID: "c1", Name: tools.Bash, Arguments: `{"command":"echo first","description":"Print greeting"}`,
 	}, ev)
-	if denied {
-		t.Errorf("expected allowed, got %q", result.Text)
+	if denied || intent != "Print greeting" {
+		t.Errorf("denied=%v intent=%q text=%q", denied, intent, result.Text)
 	}
 }
 
@@ -123,7 +123,7 @@ func TestExecToolGateCancelled(t *testing.T) {
 		denied bool
 	}, 1)
 	go func() {
-		_, result, denied := c.execTool(ctx, ai.ToolCall{
+		_, _, result, denied := c.execTool(ctx, ai.ToolCall{
 			ID: "c1", Name: tools.Bash, Arguments: `{"command":"echo hi"}`,
 		}, ev)
 		done <- struct {
@@ -148,7 +148,7 @@ func TestExecToolGateCancelled(t *testing.T) {
 func TestExecToolNilDeciderRuns(t *testing.T) {
 	c := Config{Tools: tools.Build(), Root: t.TempDir(), Gate: alwaysGate}
 	ev := make(chan Event, 4)
-	_, _, denied := c.execTool(t.Context(), ai.ToolCall{
+	_, _, _, denied := c.execTool(t.Context(), ai.ToolCall{
 		ID: "c1", Name: tools.Bash, Arguments: `{"command":"true"}`,
 	}, ev)
 	if denied {
@@ -161,7 +161,7 @@ func TestExecToolNilGateRuns(t *testing.T) {
 	replies := make(chan Reply, 1)
 	c := Config{Tools: tools.Build(), Root: t.TempDir(), Decider: chanDecider(replies)}
 	ev := make(chan Event, 4)
-	_, _, denied := c.execTool(t.Context(), ai.ToolCall{
+	_, _, _, denied := c.execTool(t.Context(), ai.ToolCall{
 		ID: "c1", Name: tools.Bash, Arguments: `{"command":"true"}`,
 	}, ev)
 	if denied {
@@ -181,7 +181,7 @@ func TestExecToolGateFalseSkipsWait(t *testing.T) {
 		Gate: func(string, json.RawMessage) bool { return false },
 	}
 	ev := make(chan Event, 4)
-	_, _, denied := c.execTool(t.Context(), ai.ToolCall{
+	_, _, _, denied := c.execTool(t.Context(), ai.ToolCall{
 		ID: "c1", Name: tools.Bash, Arguments: `{"command":"true"}`,
 	}, ev)
 	if denied {
@@ -197,7 +197,7 @@ func TestExecToolGateFalseSkipsWait(t *testing.T) {
 func TestExecToolReadOnlyStarts(t *testing.T) {
 	c := Config{Tools: tools.Build(), Root: t.TempDir()}
 	ev := make(chan Event, 4)
-	_, _, denied := c.execTool(t.Context(), ai.ToolCall{
+	_, _, _, denied := c.execTool(t.Context(), ai.ToolCall{
 		ID: "c1", Name: tools.Read, Arguments: `{"path":"."}`,
 	}, ev)
 	if denied {
@@ -250,7 +250,7 @@ func TestExecToolReplyResult(t *testing.T) {
 		_ = recvStart(t, ev)
 		replies <- InjectResult(`{"answers":{"q":"yes"}}`)
 	}()
-	_, result, denied := c.execTool(t.Context(), ai.ToolCall{
+	_, _, result, denied := c.execTool(t.Context(), ai.ToolCall{
 		ID: "c1", Name: tools.AskUser, Arguments: `{"questions":[{"id":"q","header":"H","question":"Q?","options":[{"label":"a","description":"a"},{"label":"b","description":"b"}]}]}`,
 	}, ev)
 	if denied {

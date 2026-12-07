@@ -40,6 +40,10 @@ func (bashTool) Parameters() map[string]any {
 				"type":        "string",
 				"description": "Shell command to execute",
 			},
+			"description": map[string]any{
+				"type":        "string",
+				"description": "Short phrase (3-10 words) saying what this command does, shown to the user in the transcript and approval prompt.",
+			},
 			"workdir": map[string]any{
 				"type":        "string",
 				"description": "Working directory relative to the workspace root (optional, default \".\"; must exist)",
@@ -59,7 +63,7 @@ func (bashTool) Parameters() map[string]any {
 					"the first part that needs approval. Omit it rather than guessing.",
 			},
 		},
-		"required": []string{"command"},
+		"required": []string{"command", "description"},
 	}
 }
 

@@ -55,6 +55,33 @@ func ArgReason(raw json.RawMessage) string {
 	return strings.TrimSpace(a.Reason)
 }
 
+// ArgDescription returns the "description" JSON argument for bash, or "".
+func ArgDescription(raw json.RawMessage) string {
+	var a struct {
+		Description string `json:"description"`
+	}
+	_ = json.Unmarshal(raw, &a)
+	return strings.TrimSpace(a.Description)
+}
+
+// ArgIntent returns the model's human-facing description or reason for a tool
+// call, collapsed to a single line, or "" when the tool carries none.
+func ArgIntent(name string, raw json.RawMessage) string {
+	var s string
+	switch name {
+	case Bash:
+		s = ArgDescription(raw)
+	case Edit, Write, Read:
+		s = ArgReason(raw)
+	default:
+		return ""
+	}
+	if s == "" {
+		return ""
+	}
+	return strings.Join(strings.Fields(s), " ")
+}
+
 // ArgCommand returns the "command" JSON argument for bash, or "".
 func ArgCommand(raw json.RawMessage) string {
 	var a struct {

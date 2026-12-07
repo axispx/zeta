@@ -57,8 +57,8 @@ func TestRecordFromAPIUnknownRoleIsError(t *testing.T) {
 }
 
 func TestToolRecordAddsRowFields(t *testing.T) {
-	rec := ToolRecord(ai.Message{Role: ai.RoleTool, Text: "out", ToolCallID: "c9"}, "bash ls", "bash", true)
-	if rec.Label != "bash ls" || rec.Tool != "bash" || !rec.Denied {
+	rec := ToolRecord(ai.Message{Role: ai.RoleTool, Text: "out", ToolCallID: "c9"}, "bash ls", "bash", "List workspace files", true)
+	if rec.Label != "bash ls" || rec.Tool != "bash" || rec.Intent != "List workspace files" || !rec.Denied {
 		t.Fatalf("rec=%+v", rec)
 	}
 	// The wrapped mapping is unchanged.

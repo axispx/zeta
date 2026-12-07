@@ -36,6 +36,7 @@ type Message struct {
 	Role   Role
 	Text   string
 	Tool   string     // tool name for RoleTool
+	Intent string     // model's description/reason for RoleTool (bash/edit/write)
 	Out    string     // live/final tool output (bash stdout / edit unified diff)
 	Status ToolStatus // RoleTool lifecycle; zero value is ToolRunning
 	Styled bool       // RoleSystem: Text already carries ANSI styling

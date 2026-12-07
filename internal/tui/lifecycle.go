@@ -27,6 +27,7 @@ func loadSession(recs []session.Record, nativeModel string) (ui []Message, histo
 				label = "tool"
 			}
 			uiMsg := newToolMessage(label, r.Tool)
+			uiMsg.Intent = r.Intent
 			if r.Denied {
 				uiMsg.Status = ToolDenied
 			} else {
